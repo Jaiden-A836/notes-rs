@@ -1,0 +1,34 @@
+[[bin]]
+name = "notes-rs"
+path = "src/main.rs"
+
+[package]
+name = "notes-rs"
+version = "0.1.0"
+edition = "2024"
+description = "A lightweight, offline-first terminal notes app built in Rust. Features a clean hybrid CLI, built-in Markdown editor, mouse and keyboard navigation, folders, fast search, and effortless import/export. Simple, private, and fully local."
+license = "MIT"
+repository = "https://github.com/Jaiden-A836/notes-rs"
+keywords = ["notes", "markdown", "tui", "terminal", "ratatui"]
+categories = ["command-line-utilities", "text-editors"]
+rust-version = "1.98"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+dirs = "7"
+edtui = { package = "edtui-tnotes", version = "0.11.7", path = "vendor/edtui", default-features = false, features = ["mouse-support", "arboard"] }
+notify = "8"
+nucleo-matcher = "0.3"
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+tui-markdown = { version = "0.3", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
