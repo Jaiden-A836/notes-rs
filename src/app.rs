@@ -47,6 +47,7 @@ mod notes;
 mod persist;
 mod picker;
 mod popup;
+mod select;
 mod settings;
 mod sync;
 mod tabs;
@@ -91,6 +92,10 @@ pub struct Tab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmAction {
     Purge(PathBuf),
+    /// Move these notes to trash. Deletion happens only after the user confirms.
+    TrashNotes(Vec<PathBuf>),
+    /// Permanently delete these trashed notes after one confirmation.
+    PurgeNotes(Vec<PathBuf>),
     DeleteFolder(PathBuf),
     RemoveRoot(usize),
 }
@@ -103,6 +108,20 @@ pub enum PromptKind {
     NewRoot(PathBuf),
     /// New-note template (settings page).
     Template,
+    /// One title per line, created in this folder.
+    NewNotes(PathBuf),
+    /// Copy these notes into a directory the user types.
+    Export(Vec<PathBuf>),
+}
+
+/// Action on the selection bar. Shown only while notes are selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchOp {
+    Move,
+    Duplicate,
+    Export,
+    Delete,
+    Clear,
 }
 
 /// Collapse key of the `tags` section in the tree.
@@ -113,8 +132,8 @@ pub enum Overlay {
     None,
     Confirm(ConfirmAction),
     Prompt(PromptKind),
-    /// Move-note picker for the note at this path.
-    Picker(PathBuf),
+    /// Move-note picker for these notes.
+    Picker(Vec<PathBuf>),
     /// Notes linking to this path.
     Backlinks(PathBuf),
     Menu(Menu),
@@ -200,6 +219,10 @@ pub struct App {
     pub visible: Vec<usize>,
     pub list_sel: usize,
     pub list_offset: usize,
+    /// Notes explicitly selected in the current list. The cursor alone is not a selection.
+    pub selected: HashSet<PathBuf>,
+    /// Visible-list index that shift-selection extends from.
+    sel_anchor: usize,
     pub query: EditorState,
     query_handler: EditorEventHandler,
     pub search_active: bool,
@@ -219,8 +242,8 @@ pub struct App {
     pub browser: browser::Browser,
     /// Folder given on the command line: applied as the filter after the session restore.
     pub start_filter: Option<PathBuf>,
-    /// `(trash path, original path, when)` of the last trashed note, for `u`.
-    last_trash: Option<(PathBuf, PathBuf, Instant)>,
+    /// Trash paths from the last trash action, for `u` within `UNDO_TRASH_WINDOW`.
+    last_trash: Option<(Vec<PathBuf>, Instant)>,
     pub focus: Pane,
     /// Navigator column shown (`Ctrl+b` / ▤ toggles).
     pub sidebar: bool,
@@ -253,6 +276,12 @@ fn single_line(text: &str) -> EditorState {
     s.set_single_line(true);
     s.mode = EditorMode::Insert;
     s.cursor = Index2::new(0, text.chars().count());
+    s
+}
+
+fn multi_line(text: &str) -> EditorState {
+    let mut s = EditorState::new(Lines::from(text));
+    s.mode = EditorMode::Insert;
     s
 }
 
@@ -309,6 +338,8 @@ impl App {
             visible: Vec::new(),
             list_sel: 0,
             list_offset: 0,
+            selected: HashSet::new(),
+            sel_anchor: 0,
             query: single_line(""),
             query_handler: EditorEventHandler::emacs_mode(),
             search_active: false,
@@ -641,5 +672,6 @@ impl App {
             .and_then(|c| self.visible.iter().position(|&i| i == c))
             .unwrap_or(self.list_sel)
             .min(self.visible.len().saturating_sub(1));
+        self.prune_selection();
     }
 }

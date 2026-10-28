@@ -6,6 +6,12 @@ use super::*;
 pub enum MenuAction {
     OpenPinned(PathBuf),
     MoveNote(PathBuf),
+    MoveSelected,
+    DuplicateSelected,
+    ExportSelected,
+    TrashSelected,
+    ClearSelection,
+    NewNotes(Option<PathBuf>),
     TrashNote(PathBuf),
     RestoreNote(PathBuf),
     PurgeNote(PathBuf),
@@ -85,6 +91,7 @@ impl App {
                         Some('n'),
                         A::NewNoteIn(Some(f.dir.clone())),
                     ),
+                    item("new notes…", Some('B'), A::NewNotes(Some(f.dir.clone()))),
                     item("new subfolder…", Some('N'), A::NewFolder(f.dir.clone())),
                     item("remove from notes-rs…", Some('D'), A::RemoveRoot(f.root)),
                     item(
@@ -103,6 +110,7 @@ impl App {
                         Some('n'),
                         A::NewNoteIn(Some(f.dir.clone())),
                     ),
+                    item("new notes…", Some('B'), A::NewNotes(Some(f.dir.clone()))),
                     item("new subfolder…", Some('N'), A::NewFolder(f.dir.clone())),
                     item("rename…", Some('R'), A::RenameFolder(f.dir.clone())),
                     item("delete", Some('D'), A::DeleteFolder(f.dir.clone())),
@@ -141,6 +149,27 @@ impl App {
                 return Vec::new();
             };
             let path = self.active_notes()[idx].path.clone();
+            if self.selected.len() > 1 && self.selected.contains(&path) {
+                let n = self.selected.len();
+                let mut items = Vec::new();
+                if self.filter != Filter::Trash {
+                    items.push(item(&format!("move {n}"), Some('m'), A::MoveSelected));
+                    items.push(item(
+                        &format!("duplicate {n}"),
+                        Some('y'),
+                        A::DuplicateSelected,
+                    ));
+                }
+                items.push(item(&format!("export {n}"), Some('e'), A::ExportSelected));
+                let delete = if self.filter == Filter::Trash {
+                    format!("delete {n} permanently")
+                } else {
+                    format!("trash {n}")
+                };
+                items.push(item(&delete, Some('d'), A::TrashSelected));
+                items.push(item("clear selection", Some('c'), A::ClearSelection));
+                return items;
+            }
             return if self.filter == Filter::Trash {
                 vec![
                     item("restore", Some('r'), A::RestoreNote(path.clone())),
@@ -174,7 +203,10 @@ impl App {
             return items;
         }
         // Empty space: list body, tab bar, status bar.
-        let mut items = vec![item("new note", Some('n'), A::NewNoteIn(None))];
+        let mut items = vec![
+            item("new note", Some('n'), A::NewNoteIn(None)),
+            item("new notes…", Some('B'), A::NewNotes(None)),
+        ];
         for (mode, key) in [
             (SortMode::Modified, '1'),
             (SortMode::Title, '2'),
@@ -217,7 +249,13 @@ impl App {
                 self.show_note(p, true);
                 self.focus = Pane::Editor;
             }
-            A::MoveNote(p) => self.open_picker_for(p),
+            A::MoveNote(p) => self.open_picker_for(vec![p]),
+            A::MoveSelected => self.open_picker(),
+            A::DuplicateSelected => self.duplicate_current(),
+            A::ExportSelected => self.export_current(),
+            A::TrashSelected => self.confirm_delete_selected(),
+            A::ClearSelection => self.clear_selection(),
+            A::NewNotes(d) => self.open_new_notes(d),
             A::TrashNote(p) => self.trash_path(p),
             A::RestoreNote(p) => {
                 if let Some(t) = self.store.trash.iter().position(|n| n.path == p) {

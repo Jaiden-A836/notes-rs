@@ -70,12 +70,23 @@ impl App {
             },
             PromptKind::NewRoot(parent) => self.add_new_root(&parent, &text),
             PromptKind::Template => self.set_template(&text),
+            PromptKind::NewNotes(dir) => self.create_titled_notes(dir, &text),
+            PromptKind::Export(paths) => {
+                if text.is_empty() {
+                    self.set_status(StatusKind::Info, "export cancelled".into());
+                    return;
+                }
+                let dest = config::expand_tilde(&text);
+                self.export_paths(paths, &dest);
+            }
         }
     }
 
     pub(super) fn run_confirm(&mut self, action: ConfirmAction) {
         match action {
             ConfirmAction::Purge(p) => self.purge(p),
+            ConfirmAction::TrashNotes(paths) => self.trash_paths(paths),
+            ConfirmAction::PurgeNotes(paths) => self.purge_paths(paths),
             ConfirmAction::DeleteFolder(dir) => {
                 for i in 0..self.tabs.len() {
                     if self.tabs[i].path.starts_with(&dir) {

@@ -11,6 +11,16 @@ pub(super) fn draw_confirm(
 ) {
     let question = match action {
         ConfirmAction::Purge(_) => "delete this note permanently?".to_string(),
+        ConfirmAction::TrashNotes(p) => format!(
+            "move {} {} to trash?",
+            p.len(),
+            if p.len() == 1 { "note" } else { "notes" }
+        ),
+        ConfirmAction::PurgeNotes(p) => format!(
+            "delete {} {} permanently?",
+            p.len(),
+            if p.len() == 1 { "note" } else { "notes" }
+        ),
         ConfirmAction::DeleteFolder(d) => format!(
             "delete folder \"{}\" and move its notes to trash?",
             d.file_name()
@@ -88,17 +98,33 @@ pub(super) fn draw_prompt(
         PromptKind::RenameFolder(d) => format!(" rename {} ", name(d)),
         PromptKind::NewRoot(p) => format!(" new folder in {} ", config::contract_tilde(p)),
         PromptKind::Template => " new note template (\\n for newline) ".to_string(),
+        PromptKind::NewNotes(d) => format!(" new notes in {} ", app.store.folder_label(d)),
+        PromptKind::Export(p) => format!(
+            " export {} {} to ",
+            p.len(),
+            if p.len() == 1 { "note" } else { "notes" }
+        ),
     };
-    let rect = centered(area, 60, 3);
+    let tall = matches!(kind, PromptKind::NewNotes(_));
+    let rect = centered(area, 60, if tall { 12 } else { 3 });
     f.render_widget(Clear, rect);
-    let block = overlay_block(title, " enter ok · esc cancel ".into());
+    let hint = if tall {
+        " ctrl+enter or ctrl+s · esc cancel "
+    } else {
+        " enter ok · esc cancel "
+    };
+    let block = overlay_block(title, hint.into());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     hits.overlay = rect;
     if inner.width < 3 || inner.height == 0 {
         return;
     }
-    let field = Rect::new(inner.x + 1, inner.y, inner.width - 2, 1);
+    let field = if tall {
+        Rect::new(inner.x + 1, inner.y, inner.width - 2, inner.height)
+    } else {
+        Rect::new(inner.x + 1, inner.y, inner.width - 2, 1)
+    };
     render_field(f, &mut app.prompt, field);
 }
 
@@ -106,19 +132,19 @@ pub(super) fn draw_picker(
     f: &mut Frame,
     app: &mut App,
     area: Rect,
-    note: &std::path::Path,
+    notes: &[std::path::PathBuf],
     hits: &mut Hits,
 ) {
-    let title = app
-        .note_by_path(note)
-        .map(|(n, _)| n.title.clone())
-        .unwrap_or_default();
+    let title = if notes.len() == 1 {
+        app.note_by_path(&notes[0])
+            .map(|(n, _)| format!(" move \"{}\" to ", truncate(&n.title, 40)))
+            .unwrap_or_else(|| " move note to ".to_string())
+    } else {
+        format!(" move {} notes to ", notes.len())
+    };
     let rect = centered(area, 60, 14);
     f.render_widget(Clear, rect);
-    let block = overlay_block(
-        format!(" move \"{}\" to ", truncate(&title, 40)),
-        " enter move · esc cancel ".into(),
-    );
+    let block = overlay_block(title, " enter move · esc cancel ".into());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     hits.overlay = rect;

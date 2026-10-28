@@ -22,6 +22,7 @@ enum Target {
     Tree,
     Search,
     ListRow(usize),
+    Batch(BatchOp),
     Editor,
 }
 
@@ -50,7 +51,8 @@ impl App {
         let preview = self.active_tab().is_some_and(|t| t.preview);
         if down && self.hits.separator.contains(pos) {
             // The sidebar starts `sidebar_width` columns left of the separator line.
-            let start = (self.hits.separator.x + 1).saturating_sub(self.cfg.appearance.sidebar_width);
+            let start =
+                (self.hits.separator.x + 1).saturating_sub(self.cfg.appearance.sidebar_width);
             self.sidebar_drag = Some(start);
             return;
         }
@@ -120,6 +122,24 @@ impl App {
                     self.search_active = false;
                     self.focus = Pane::List;
                     let row = self.list_offset + i;
+                    let toggle = m.modifiers.contains(KeyModifiers::CONTROL)
+                        || m.modifiers.contains(KeyModifiers::SUPER)
+                        || m.modifiers.contains(KeyModifiers::META);
+                    let shift = m.modifiers.contains(KeyModifiers::SHIFT);
+                    if toggle && shift {
+                        self.replace_range(row, true);
+                        return;
+                    }
+                    if toggle {
+                        self.toggle_selected(row);
+                        return;
+                    }
+                    if shift {
+                        self.extend_to(row);
+                        return;
+                    }
+                    self.clear_selection();
+                    self.sel_anchor = row;
                     self.select_list(row);
                     // Double-click pins the tab and focuses the editor.
                     let now = Instant::now();
@@ -134,6 +154,7 @@ impl App {
                         self.focus = Pane::Editor;
                     }
                 }
+                Some(Target::Batch(op)) => self.run_batch(op),
                 Some(Target::Editor) => {
                     self.focus = Pane::Editor;
                     self.search_active = false;
@@ -229,13 +250,13 @@ impl App {
                     self.overlay = Overlay::None;
                 }
             }
-            Overlay::Picker(note) => {
+            Overlay::Picker(notes) => {
                 if !down {
                     return;
                 }
                 if let Some(i) = self.hits.overlay_row(pos) {
                     if self.picker_sel == i {
-                        self.submit_picker(note);
+                        self.submit_picker(notes);
                     } else {
                         self.picker_sel = i;
                     }
@@ -307,6 +328,9 @@ impl App {
         }
         if h.tree.contains(pos) {
             return Some(Target::Tree);
+        }
+        if let Some((op, _)) = h.batch_ops.iter().find(|(_, r)| r.contains(pos)) {
+            return Some(Target::Batch(*op));
         }
         if h.list.contains(pos) {
             return row(&h.list_rows).map(Target::ListRow);

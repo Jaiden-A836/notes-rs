@@ -7,8 +7,8 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
 
 use crate::app::{
-    App, Browser, ConfirmAction, DirRow, Layout, Menu, Overlay, Pane, PromptKind, SortMode,
-    StatusKind, TreeRow,
+    App, BatchOp, Browser, ConfirmAction, DirRow, Layout, Menu, Overlay, Pane, PromptKind,
+    SortMode, StatusKind, TreeRow,
 };
 use crate::config::{self, Dates, EditorKeys, TabNumbers};
 use crate::index::Filter;
@@ -335,6 +335,8 @@ pub struct Hits {
     pub search: Rect,
     pub list: Rect,
     pub list_rows: Vec<Rect>,
+    /// Selection-bar actions, present only while notes are selected.
+    pub batch_ops: Vec<(BatchOp, Rect)>,
     pub editor: Rect,
     pub popup_rows: Vec<Rect>,
     pub sidebar_toggle: Rect,

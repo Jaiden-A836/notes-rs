@@ -5,27 +5,41 @@ use super::*;
 impl App {
     pub(super) fn open_picker(&mut self) {
         if self.filter == Filter::Trash {
+            if !self.selected.is_empty() {
+                self.set_status(StatusKind::Info, "move is not available in trash".into());
+            }
             return;
         }
-        let Some(&idx) = self.visible.get(self.list_sel) else {
+        let paths = self.paths_or_cursor();
+        if paths.is_empty() {
             return;
-        };
-        let path = self.store.notes[idx].path.clone();
-        self.open_picker_for(path);
+        }
+        self.open_picker_for(paths);
     }
 
-    pub(super) fn open_picker_for(&mut self, path: PathBuf) {
+    pub(super) fn open_picker_for(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
         self.picker_query = single_line("");
         self.picker_sel = 0;
-        self.overlay = Overlay::Picker(path);
+        self.overlay = Overlay::Picker(paths);
         self.refilter_picker();
     }
 
+    fn shared_parent(notes: &[PathBuf]) -> Option<PathBuf> {
+        let first = notes.first()?.parent()?.to_path_buf();
+        notes
+            .iter()
+            .all(|p| p.parent() == Some(first.as_path()))
+            .then_some(first)
+    }
+
     pub(super) fn refilter_picker(&mut self) {
-        let Overlay::Picker(note) = &self.overlay else {
+        let Overlay::Picker(notes) = &self.overlay else {
             return;
         };
-        let parent = note.parent().map(Path::to_path_buf);
+        let parent = Self::shared_parent(notes);
         let dirs: Vec<PathBuf> = self
             .store
             .roots
@@ -58,33 +72,11 @@ impl App {
             .min(self.picker_rows.len().saturating_sub(1));
     }
 
-    pub(super) fn submit_picker(&mut self, mut note: PathBuf) {
+    pub(super) fn submit_picker(&mut self, notes: Vec<PathBuf>) {
         let Some(dir) = self.picker_rows.get(self.picker_sel).cloned() else {
             return;
         };
         self.overlay = Overlay::None;
-        if let Some(i) = self.tabs.iter().position(|t| t.path == note) {
-            self.save_tab(i);
-            // Saving may have renamed the file after a title change.
-            note = self.tabs[i].path.clone();
-        }
-        let Some(idx) = self.store.notes.iter().position(|n| n.path == note) else {
-            return;
-        };
-        match self.store.move_note(idx, &dir) {
-            Ok(()) => {
-                let new = self.store.notes[idx].path.clone();
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.path == note) {
-                    t.path = new;
-                }
-                self.refresh();
-                self.persist_session();
-                self.set_status(
-                    StatusKind::Info,
-                    format!("moved to {}", self.store.folder_label(&dir)),
-                );
-            }
-            Err(e) => self.fail("move", e),
-        }
+        self.move_paths(notes, &dir);
     }
 }

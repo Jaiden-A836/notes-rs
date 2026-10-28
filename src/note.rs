@@ -92,6 +92,27 @@ pub fn title_of(text: &str) -> String {
     }
 }
 
+/// Note body for `title`, using `template` when its first line is an empty heading.
+pub fn with_title(template: &str, title: &str) -> String {
+    let title = title.trim();
+    let mut parts = template.split_inclusive('\n');
+    let first = parts.next().unwrap_or("# ");
+    let blank = first.trim().trim_start_matches('#').trim().is_empty();
+    let mut out = if blank {
+        let nl = if first.ends_with('\n') { "\n" } else { "" };
+        format!("# {title}{nl}")
+    } else {
+        first.to_string()
+    };
+    for rest in parts {
+        out.push_str(rest);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// Lowercase filename stem: runs of non-alphanumerics collapse to `-`, trimmed, ≤80 chars.
 pub fn slug_of(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
@@ -277,6 +298,13 @@ pub fn replace_links(text: &str, old: &str, new: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_title_fills_an_empty_heading() {
+        assert_eq!(with_title("# ", "Homework"), "# Homework\n");
+        assert_eq!(with_title("# \n\n", "Homework"), "# Homework\n\n");
+        assert_eq!(with_title("# Kept\n", "Other"), "# Kept\n");
+    }
 
     #[test]
     fn title_strips_heading_markers() {

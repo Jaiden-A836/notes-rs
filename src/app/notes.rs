@@ -89,7 +89,7 @@ impl App {
                     self.tabs[i].dirty = false;
                     self.close_tab(i);
                 }
-                self.last_trash = Some((trash_path, path, Instant::now()));
+                self.last_trash = Some((vec![trash_path], Instant::now()));
                 self.refresh();
                 self.set_status_ttl(
                     StatusKind::Info,
@@ -101,23 +101,104 @@ impl App {
         }
     }
 
+    pub(super) fn trash_paths(&mut self, paths: Vec<PathBuf>) {
+        let mut trashed = Vec::new();
+        let mut failed = Vec::new();
+        for path in paths {
+            let path = match self.prepare_note(&path) {
+                Ok(p) => p,
+                Err(e) => {
+                    failed.push(e);
+                    continue;
+                }
+            };
+            let Some(idx) = self.store.notes.iter().position(|n| n.path == path) else {
+                failed.push(format!("{}: not in the library", file_name(&path)));
+                continue;
+            };
+            match self.store.trash(idx) {
+                Ok(()) => {
+                    let trash_path = self.store.trash[0].path.clone();
+                    if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
+                        self.tabs[i].dirty = false;
+                        self.close_tab(i);
+                    }
+                    trashed.push(trash_path);
+                }
+                Err(e) => failed.push(format!("{}: {e}", file_name(&path))),
+            }
+        }
+        let ok = trashed.len();
+        if ok > 0 {
+            self.last_trash = Some((trashed, Instant::now()));
+        }
+        self.refresh();
+        let summary = match ok {
+            1 => "moved 1 note to trash".to_string(),
+            n => format!("moved {n} notes to trash"),
+        };
+        self.batch_status(summary, ok, &failed, true);
+    }
+
+    pub(super) fn purge_paths(&mut self, paths: Vec<PathBuf>) {
+        let mut ok = 0usize;
+        let mut failed = Vec::new();
+        for path in paths {
+            let Some(tidx) = self.store.trash.iter().position(|n| n.path == path) else {
+                failed.push(format!("{}: not in trash", file_name(&path)));
+                continue;
+            };
+            match self.store.purge(tidx) {
+                Ok(()) => {
+                    if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
+                        self.tabs[i].dirty = false;
+                        self.close_tab(i);
+                    }
+                    ok += 1;
+                }
+                Err(e) => failed.push(format!("{}: {e}", file_name(&path))),
+            }
+        }
+        self.refresh();
+        let summary = match ok {
+            1 => "deleted 1 note permanently".to_string(),
+            n => format!("deleted {n} notes permanently"),
+        };
+        self.batch_status(summary, ok, &failed, false);
+    }
+
     pub(super) fn undo_trash(&mut self) {
-        let Some((trash_path, _, at)) = self.last_trash.take() else {
+        let Some((paths, at)) = self.last_trash.take() else {
             return;
         };
         if at.elapsed() > UNDO_TRASH_WINDOW {
             return;
         }
-        let Some(tidx) = self.store.trash.iter().position(|n| n.path == trash_path) else {
-            return;
-        };
-        match self.store.restore(tidx) {
-            Ok(()) => {
-                self.refresh();
-                self.set_status(StatusKind::Info, "restored".into());
+        let mut ok = 0usize;
+        let mut failed = Vec::new();
+        let mut left = Vec::new();
+        for path in paths {
+            let Some(tidx) = self.store.trash.iter().position(|n| n.path == path) else {
+                failed.push(format!("{}: not in trash", file_name(&path)));
+                continue;
+            };
+            match self.store.restore(tidx) {
+                Ok(()) => ok += 1,
+                Err(e) => {
+                    failed.push(format!("{}: {e}", file_name(&path)));
+                    left.push(path);
+                }
             }
-            Err(e) => self.fail("restore", e),
         }
+        if !left.is_empty() {
+            self.last_trash = Some((left, Instant::now()));
+        }
+        self.refresh();
+        let summary = match ok {
+            1 => "restored 1 note".to_string(),
+            n => format!("restored {n} notes"),
+        };
+        self.batch_status(summary, ok, &failed, false);
     }
 
     pub(super) fn restore_selected(&mut self) {

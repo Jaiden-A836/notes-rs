@@ -219,6 +219,12 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
     if body.height == 0 {
         return;
     }
+    let bar_h = if app.selected.is_empty() || body.height < 2 {
+        0
+    } else {
+        1
+    };
+    let list_body = Rect::new(body.x, body.y, body.width, body.height - bar_h);
     if app.visible.is_empty() {
         let q = app.query_text();
         let msg: Vec<String> = if !q.trim().is_empty() {
@@ -231,28 +237,38 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
                 Filter::Folder(_) => vec!["empty folder".into(), "ctrl+t to create".into()],
             }
         };
-        centered_text(f, body, msg);
+        centered_text(f, list_body, msg);
+        if bar_h == 1 {
+            draw_batch_bar(
+                f,
+                app,
+                Rect::new(body.x, body.bottom() - 1, body.width, 1),
+                hits,
+            );
+        }
         return;
     }
 
     let compact = app.cfg.appearance.compact;
     let item_h = if compact { 1 } else { 2 };
-    let cap = (body.height as usize / item_h).max(1);
+    let cap = (list_body.height as usize / item_h).max(1);
     if app.list_sel < app.list_offset {
         app.list_offset = app.list_sel;
     } else if app.list_sel >= app.list_offset + cap {
         app.list_offset = app.list_sel + 1 - cap;
     }
     let offset = app.list_offset;
+    let picked = app.selected.clone();
     let notes = app.active_notes();
     let dates = app.cfg.appearance.dates;
-    let w = body.width as usize - 1;
+    let w = list_body.width as usize - 1;
     let mut lines: Vec<Line> = Vec::with_capacity(cap * item_h);
     for (row, &idx) in app.visible.iter().enumerate().skip(offset).take(cap) {
         let note = &notes[idx];
         let selected = row == app.list_sel;
         let hilite = selected && focused;
-        let title_style = if hilite {
+        let marked = picked.contains(&note.path);
+        let title_style = if hilite || marked {
             Style::new()
                 .bg(surface_raised())
                 .fg(accent())
@@ -262,7 +278,7 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         } else {
             Style::new().bg(surface())
         };
-        let sub_style = if hilite {
+        let sub_style = if hilite || marked {
             Style::new()
                 .bg(surface_raised())
                 .fg(muted())
@@ -300,15 +316,85 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
                 sub_style,
             )));
         }
-        let y = body.y + ((row - offset) * item_h) as u16;
+        let y = list_body.y + ((row - offset) * item_h) as u16;
         hits.list_rows.push(Rect::new(
-            body.x,
+            list_body.x,
             y,
-            body.width,
-            (item_h as u16).min(body.bottom().saturating_sub(y)),
+            list_body.width,
+            (item_h as u16).min(list_body.bottom().saturating_sub(y)),
         ));
     }
-    f.render_widget(Paragraph::new(lines), body);
+    f.render_widget(Paragraph::new(lines), list_body);
+    if bar_h == 1 {
+        draw_batch_bar(
+            f,
+            app,
+            Rect::new(body.x, body.bottom() - 1, body.width, 1),
+            hits,
+        );
+    }
+}
+
+fn draw_batch_bar(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
+    hits.batch_ops.clear();
+    let bg = Style::new().bg(surface_raised());
+    f.render_widget(Block::new().style(bg), area);
+    let n = app.selected.len();
+    let count = if n == 1 {
+        "1 note selected".to_string()
+    } else {
+        format!("{n} notes selected")
+    };
+    let accent_s = Style::new()
+        .bg(surface_raised())
+        .fg(accent())
+        .add_modifier(Modifier::BOLD);
+    let danger = Style::new()
+        .bg(surface_raised())
+        .fg(err())
+        .add_modifier(Modifier::BOLD);
+    let quiet = Style::new().bg(surface_raised()).fg(muted());
+    let trash = app.filter == Filter::Trash;
+    let mut actions: Vec<(&str, BatchOp, Style)> = Vec::new();
+    if !trash {
+        actions.push(("Move", BatchOp::Move, accent_s));
+        actions.push(("Duplicate", BatchOp::Duplicate, accent_s));
+    }
+    actions.push(("Export", BatchOp::Export, accent_s));
+    actions.push(("Delete", BatchOp::Delete, danger));
+    actions.push(("Clear", BatchOp::Clear, quiet));
+    let width = area.width as usize;
+    let full: usize = count.chars().count()
+        + 2
+        + actions
+            .iter()
+            .map(|(label, _, _)| label.chars().count() + 2)
+            .sum::<usize>();
+    if full > width {
+        for (label, _, _) in &mut actions {
+            *label = match *label {
+                "Move" => "Mv",
+                "Duplicate" => "Dup",
+                "Export" => "Exp",
+                "Delete" => "Del",
+                "Clear" => "Clr",
+                other => other,
+            };
+        }
+    }
+    let mut spans = vec![Span::styled(format!(" {count}  "), quiet)];
+    let mut x = area.x + 1 + count.chars().count() as u16 + 2;
+    for (label, op, style) in actions {
+        let w = label.chars().count() as u16;
+        if x + w > area.right() {
+            break;
+        }
+        hits.batch_ops.push((op, Rect::new(x, area.y, w, 1)));
+        spans.push(Span::styled(label.to_string(), style));
+        spans.push(Span::styled("  ", quiet));
+        x += w + 2;
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 pub(super) fn centered_text(f: &mut Frame, area: Rect, lines: Vec<String>) {

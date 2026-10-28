@@ -84,6 +84,7 @@ impl App {
         self.list_sel = 0;
         self.list_offset = 0;
         self.refresh();
+        self.sel_anchor = self.list_sel;
         self.persist_session();
     }
 

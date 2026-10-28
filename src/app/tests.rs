@@ -541,3 +541,265 @@ fn dragging_the_separator_resizes_the_sidebar() {
     app.on_mouse(ev(MouseEventKind::Down(MouseButton::Left), 60));
     assert!(app.sidebar_drag.is_none());
 }
+
+fn shift(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::SHIFT)
+}
+
+fn mouse_at(
+    column: u16,
+    row: u16,
+    modifiers: KeyModifiers,
+) -> ratatui::crossterm::event::MouseEvent {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers,
+    }
+}
+
+fn arm_rows(app: &mut App) {
+    use ratatui::layout::Rect;
+    app.focus = Pane::List;
+    app.list_offset = 0;
+    let n = app.visible.len() as u16;
+    app.hits.list = Rect::new(0, 0, 24, n.max(1));
+    app.hits.list_rows = (0..n).map(|i| Rect::new(0, i, 24, 1)).collect();
+}
+
+#[test]
+fn mouse_toggle_and_shift_range_and_plain_click_clears() {
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n"), ("c.md", "# C\n")]);
+    let app = &mut f.app;
+    arm_rows(app);
+    let before = app.store.notes.len();
+    app.on_mouse(mouse_at(1, 0, KeyModifiers::CONTROL));
+    app.on_mouse(mouse_at(1, 2, KeyModifiers::SUPER));
+    assert_eq!(app.selected.len(), 2);
+    assert_eq!(app.store.notes.len(), before);
+    app.on_mouse(mouse_at(1, 0, KeyModifiers::NONE));
+    assert!(app.selected.is_empty());
+    app.on_mouse(mouse_at(1, 2, KeyModifiers::SHIFT));
+    assert_eq!(app.selected.len(), 3);
+}
+
+#[test]
+fn shift_arrow_and_select_all_and_escape() {
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n"), ("c.md", "# C\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.select_list(0);
+    app.sel_anchor = 0;
+    app.on_key(shift(KeyCode::Down));
+    assert_eq!(app.selected.len(), 2);
+    app.on_key(key(KeyCode::Char('J')));
+    assert_eq!(app.selected.len(), 3);
+    app.on_key(key(KeyCode::Down));
+    assert!(app.selected.is_empty());
+    app.on_key(ctrl('a'));
+    assert_eq!(app.selected.len(), app.visible.len());
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.selected.is_empty());
+    assert_eq!(app.store.notes.len(), 3);
+}
+
+#[test]
+fn search_and_folder_filter_keep_only_visible_selections() {
+    let mut f = fixture(&[("a.md", "# Alpha\n"), ("b.md", "# Beta\n")]);
+    fs::create_dir(f.dir.join("work")).unwrap();
+    fs::write(f.dir.join("work/a.md"), "# Alpha\n").unwrap();
+    f.app.store.rescan().unwrap();
+    f.app.refresh();
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    assert!(app.selected.len() >= 2);
+    app.on_key(key(KeyCode::Char('/')));
+    type_str(app, "Alpha");
+    assert!(app.selected.iter().all(|p| {
+        app.store
+            .notes
+            .iter()
+            .find(|n| n.path == *p)
+            .is_some_and(|n| n.title == "Alpha")
+    }));
+    assert!(!app.selected.is_empty());
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ctrl('a'));
+    app.set_filter(Filter::Folder(f.dir.join("work")));
+    assert!(
+        app.selected
+            .iter()
+            .all(|p| p.starts_with(f.dir.join("work")))
+    );
+    assert_eq!(app.selected.len(), 1);
+}
+
+#[test]
+fn batch_delete_confirms_once_and_undo_restores_every_note() {
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n"), ("c.md", "# C\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    app.on_key(key(KeyCode::Char('d')));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Confirm(ConfirmAction::TrashNotes(ref p)) if p.len() == 3
+    ));
+    assert_eq!(app.store.notes.len(), 3);
+    app.on_key(key(KeyCode::Char('y')));
+    assert!(app.store.notes.is_empty());
+    assert_eq!(app.store.trash.len(), 3);
+    assert!(app.selected.is_empty());
+    app.on_key(key(KeyCode::Char('u')));
+    assert_eq!(app.store.notes.len(), 3);
+    assert!(app.store.trash.is_empty());
+}
+
+#[test]
+fn batch_trash_reports_a_missing_file_and_keeps_the_rest() {
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
+    let gone = note_path(&f.app, "a.md");
+    fs::remove_file(&gone).unwrap();
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    app.on_key(key(KeyCode::Char('d')));
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(app.store.trash.len(), 1);
+    assert_eq!(app.store.notes.len(), 1);
+    assert!(app.status_text().unwrap().1.contains("failed"));
+}
+
+#[test]
+fn batch_move_skips_a_note_already_in_the_folder() {
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
+    let work = f.dir.join("work");
+    f.app.store.create_folder(&f.dir, "work").unwrap();
+    let idx = f.app.visible[0];
+    f.app.store.move_note(idx, &work).unwrap();
+    f.app.refresh();
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    app.on_key(key(KeyCode::Char('m')));
+    let i = app
+        .picker_rows
+        .iter()
+        .position(|p| p == &work)
+        .expect("work folder");
+    app.picker_sel = i;
+    let Overlay::Picker(notes) = app.overlay.clone() else {
+        panic!("picker");
+    };
+    app.submit_picker(notes);
+    assert_eq!(
+        app.store
+            .notes
+            .iter()
+            .filter(|n| n.path.starts_with(&work))
+            .count(),
+        2
+    );
+    assert!(app.status_text().unwrap().1.contains("failed"));
+}
+
+#[test]
+fn batch_duplicate_and_export_keep_originals() {
+    let mut f = fixture(&[("a.md", "# Plan\n\nbody\n"), ("b.md", "# Other\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(app.store.notes.len(), 4);
+    assert_eq!(
+        fs::read_to_string(f.dir.join("a.md")).unwrap(),
+        "# Plan\n\nbody\n"
+    );
+    assert_eq!(fs::read_to_string(f.dir.join("b.md")).unwrap(), "# Other\n");
+    let copies: Vec<_> = app
+        .store
+        .notes
+        .iter()
+        .filter(|n| {
+            let name = n.path.file_name().unwrap();
+            name != "a.md" && name != "b.md"
+        })
+        .map(|n| n.text.clone())
+        .collect();
+    assert!(copies.iter().any(|t| t.contains("Plan")));
+    assert!(copies.iter().any(|t| t.contains("Other")));
+    assert_eq!(app.focus, Pane::Editor);
+    let dest = f.dir.join("out");
+    let paths: Vec<_> = app
+        .store
+        .notes
+        .iter()
+        .take(2)
+        .map(|n| n.path.clone())
+        .collect();
+    app.export_paths(paths.clone(), &dest);
+    assert!(dest.read_dir().unwrap().count() >= 2);
+    for p in &paths {
+        assert!(p.exists());
+    }
+    fs::remove_file(&paths[0]).unwrap();
+    app.export_paths(paths, &dest);
+    assert!(app.status_text().unwrap().1.contains("failed"));
+}
+
+#[test]
+fn batch_create_duplicate_titles_and_focuses_the_editor() {
+    let mut f = fixture(&[]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.prompt = multi_line("Homework\nHomework\nResearch\n");
+    app.submit_prompt(PromptKind::NewNotes(f.dir.clone()));
+    let mut titles: Vec<_> = app.store.notes.iter().map(|n| n.title.as_str()).collect();
+    titles.sort();
+    assert_eq!(titles, ["Homework", "Homework", "Research"]);
+    assert!(f.dir.join("homework.md").exists());
+    assert!(f.dir.join("homework-2.md").exists());
+    assert!(f.dir.join("research.md").exists());
+    assert_eq!(app.focus, Pane::Editor);
+    assert!(!app.tabs.is_empty());
+}
+
+#[test]
+fn new_notes_dialog_creates_one_note_per_line() {
+    let mut f = fixture(&[]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(key(KeyCode::Char('N')));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Prompt(PromptKind::NewNotes(_))
+    ));
+    type_str(app, "Meeting");
+    app.on_key(key(KeyCode::Enter));
+    type_str(app, "Ideas");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    let mut titles: Vec<_> = app.store.notes.iter().map(|n| n.title.clone()).collect();
+    titles.sort();
+    assert_eq!(titles, ["Ideas", "Meeting"]);
+    assert_eq!(app.focus, Pane::Editor);
+}
+
+#[test]
+fn batch_bar_delete_is_clickable() {
+    use ratatui::layout::Rect;
+    let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('a'));
+    app.hits.batch_ops = vec![(BatchOp::Delete, Rect::new(0, 3, 6, 1))];
+    app.on_mouse(mouse_at(1, 3, KeyModifiers::NONE));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Confirm(ConfirmAction::TrashNotes(ref p)) if p.len() == 2
+    ));
+    app.on_key(key(KeyCode::Char('n')));
+    assert_eq!(app.store.notes.len(), 2);
+}

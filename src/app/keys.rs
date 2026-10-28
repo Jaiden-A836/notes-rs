@@ -60,6 +60,12 @@ impl App {
                 }
             }
             Overlay::Prompt(kind) => {
+                let multiline = matches!(kind, PromptKind::NewNotes(_));
+                let submit = (matches!(k.code, KeyCode::Enter)
+                    && (!multiline || ctrl || k.modifiers.contains(KeyModifiers::ALT)))
+                    || (multiline
+                        && ctrl
+                        && matches!(k.code, KeyCode::Char('s') | KeyCode::Char('S')));
                 match k.code {
                     KeyCode::Esc => {
                         // A folder prompt opened from the browser returns to it.
@@ -69,13 +75,13 @@ impl App {
                             Overlay::None
                         };
                     }
-                    KeyCode::Enter => self.submit_prompt(kind),
+                    _ if submit => self.submit_prompt(kind),
                     _ => self.query_handler.on_event(Event::Key(k), &mut self.prompt),
                 }
             }
-            Overlay::Picker(note) => match (k.code, ctrl) {
+            Overlay::Picker(notes) => match (k.code, ctrl) {
                 (KeyCode::Esc, _) => self.overlay = Overlay::None,
-                (KeyCode::Enter, _) => self.submit_picker(note),
+                (KeyCode::Enter, _) => self.submit_picker(notes),
                 (KeyCode::Down, _) | (KeyCode::Char('j'), true) | (KeyCode::Char('n'), true) => {
                     self.picker_sel =
                         (self.picker_sel + 1).min(self.picker_rows.len().saturating_sub(1));
@@ -370,18 +376,40 @@ impl App {
         self.list_sel = 0;
         self.refresh();
         self.list_sel = 0;
+        self.sel_anchor = 0;
     }
 
     pub(super) fn list_key(&mut self, k: KeyEvent) {
         let g = std::mem::take(&mut self.pending_g);
+        let command = k.modifiers.contains(KeyModifiers::CONTROL)
+            || k.modifiers.contains(KeyModifiers::SUPER)
+            || k.modifiers.contains(KeyModifiers::META);
+        if command && matches!(k.code, KeyCode::Char('a') | KeyCode::Char('A')) {
+            self.select_all_visible();
+            return;
+        }
+        if let Some((delta, extend)) = list_step(&k) {
+            if extend {
+                self.extend_list(delta);
+            } else {
+                self.clear_selection();
+                self.move_list(delta);
+                self.sel_anchor = self.list_sel;
+            }
+            return;
+        }
         match k.code {
-            KeyCode::Char('j') | KeyCode::Down => self.move_list(1),
-            KeyCode::Char('k') | KeyCode::Up => self.move_list(-1),
-            KeyCode::PageDown => self.move_list(10),
-            KeyCode::PageUp => self.move_list(-10),
-            KeyCode::Char('g') if g => self.select_list(0),
+            KeyCode::Char('g') if g => {
+                self.clear_selection();
+                self.select_list(0);
+                self.sel_anchor = self.list_sel;
+            }
             KeyCode::Char('g') => self.pending_g = true,
-            KeyCode::Char('G') => self.select_list(usize::MAX),
+            KeyCode::Char('G') => {
+                self.clear_selection();
+                self.select_list(usize::MAX);
+                self.sel_anchor = self.list_sel;
+            }
             KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => {
                 if !self.visible.is_empty() {
                     self.select_list(self.list_sel);
@@ -391,10 +419,15 @@ impl App {
             }
             KeyCode::Char('h') | KeyCode::Left => self.focus = Pane::Tree,
             KeyCode::Char('/') => self.search_active = true,
+            KeyCode::Esc => self.clear_selection(),
+            KeyCode::Char('d') if !self.selected.is_empty() => self.confirm_delete_selected(),
             KeyCode::Char('d') => self.trash_selected(),
             KeyCode::Char('u') => self.undo_trash(),
             KeyCode::Char('r') => self.restore_selected(),
             KeyCode::Char('m') => self.open_picker(),
+            KeyCode::Char('y') => self.duplicate_current(),
+            KeyCode::Char('e') => self.export_current(),
+            KeyCode::Char('N') => self.open_new_notes(None),
             KeyCode::Char('s') => self.cycle_sort(),
             KeyCode::Char('q') => self.quit = true,
             _ => {}
@@ -434,5 +467,21 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             _ => {}
         }
+    }
+}
+
+/// List cursor motion. `J`/`K` extend the selection when a terminal drops the Shift flag.
+fn list_step(k: &KeyEvent) -> Option<(isize, bool)> {
+    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+    match k.code {
+        KeyCode::Down => Some((1, shift)),
+        KeyCode::Up => Some((-1, shift)),
+        KeyCode::Char('j') => Some((1, shift)),
+        KeyCode::Char('k') => Some((-1, shift)),
+        KeyCode::Char('J') => Some((1, true)),
+        KeyCode::Char('K') => Some((-1, true)),
+        KeyCode::PageDown => Some((10, shift)),
+        KeyCode::PageUp => Some((-10, shift)),
+        _ => None,
     }
 }

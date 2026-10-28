@@ -492,6 +492,41 @@ impl Store {
         Ok(())
     }
 
+    /// Copy note `idx` into its own folder under a free name. The original file is unchanged.
+    pub fn duplicate(&mut self, idx: usize) -> Result<usize> {
+        let note = &self.notes[idx];
+        if !note.path.is_file() {
+            bail!("file is missing");
+        }
+        let dir = note
+            .path
+            .parent()
+            .context("note has no parent")?
+            .to_path_buf();
+        let text = note.text.clone();
+        self.create(&dir, &text)
+    }
+
+    /// Write a copy of `path` into `dest`. Never overwrites an existing file.
+    pub fn export_copy(&self, path: &Path, dest: &Path) -> Result<PathBuf> {
+        let note = self
+            .notes
+            .iter()
+            .chain(self.trash.iter())
+            .find(|n| n.path == path)
+            .context("note is not in the library")?;
+        if !path.is_file() {
+            bail!("file is missing");
+        }
+        if dest.exists() && !dest.is_dir() {
+            bail!("export target is a file");
+        }
+        fs::create_dir_all(dest)?;
+        let target = free_path(dest, &stem_of(path), None);
+        write_atomic(&target, &note.text)?;
+        Ok(target)
+    }
+
     /// Move note `idx` into folder `dir` (a root or one of `folders`).
     pub fn move_note(&mut self, idx: usize, dir: &Path) -> Result<()> {
         let root = self.root_of(dir).context("folder is not inside a root")?;
@@ -921,6 +956,42 @@ mod tests {
         assert_eq!(fs::read_to_string(&d).unwrap(), "# D\n\n[[B]]\n");
         assert_eq!(store.notes[idx(&store, "a.md")].links, vec!["Bee"]);
         assert!(store.relink("x", "X", &[]).unwrap().is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn duplicate_keeps_the_original_and_picks_a_free_name() {
+        let dir = temp_dir();
+        let mut store = load(&dir);
+        let i = store.create(&dir, "# Plan\n\nbody\n").unwrap();
+        let orig = store.notes[i].path.clone();
+        let copy = store.duplicate(i).unwrap();
+        assert_eq!(store.notes[copy].path, dir.join("plan-2.md"));
+        assert_eq!(fs::read_to_string(&orig).unwrap(), "# Plan\n\nbody\n");
+        assert_eq!(store.notes[copy].text, "# Plan\n\nbody\n");
+        fs::remove_file(&orig).unwrap();
+        let err = store.duplicate(store.notes.iter().position(|n| n.path == orig).unwrap());
+        assert!(err.is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn export_copy_writes_beside_the_library_without_clobbering() {
+        let dir = temp_dir();
+        let mut store = load(&dir);
+        store.create(&dir, "# Plan\n").unwrap();
+        store.create(&dir, "# Plan\n\nsecond\n").unwrap();
+        let dest = dir.join("out");
+        let paths: Vec<_> = store.notes.iter().map(|n| n.path.clone()).collect();
+        let first = store.export_copy(&paths[0], &dest).unwrap();
+        let second = store.export_copy(&paths[1], &dest).unwrap();
+        let again = store.export_copy(&paths[0], &dest).unwrap();
+        assert_ne!(first, second);
+        assert_ne!(first, again);
+        assert!(first.starts_with(&dest) && second.starts_with(&dest));
+        assert_eq!(store.notes.len(), 2);
+        fs::remove_file(&paths[0]).unwrap();
+        assert!(store.export_copy(&paths[0], &dest).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 
