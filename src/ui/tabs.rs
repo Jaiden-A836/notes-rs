@@ -3,7 +3,8 @@
 use super::*;
 
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
-    let dim_s = Style::new().fg(dim());
+    f.render_widget(Block::new().style(Style::new().bg(surface())), area);
+    let dim_s = Style::new().fg(muted());
     let plus = " + ";
     let width = area.width as usize;
     // Title length adapts to the bar: share the width between tabs, minus per-tab chrome
@@ -36,7 +37,10 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
             .unwrap_or_else(|| "?".into());
         let active = i == app.active;
         let mut style = if active {
-            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            Style::new()
+                .bg(surface_raised())
+                .fg(accent())
+                .add_modifier(Modifier::BOLD)
         } else {
             dim_s
         };

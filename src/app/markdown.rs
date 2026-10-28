@@ -8,7 +8,7 @@ use ratatui::style::{Modifier, Style};
 
 use crate::config;
 use crate::note::is_tag_char;
-use crate::ui::theme::{accent, code, dim, tag};
+use crate::ui::theme::{accent, accent2, code, muted, surface_raised, tag};
 
 /// Styles for one highlight mode; `highlights` never builds a `Style` itself.
 pub struct Scheme {
@@ -25,7 +25,7 @@ pub struct Scheme {
 
 impl Scheme {
     pub fn mono() -> Scheme {
-        let dim = Style::new().fg(dim());
+        let dim = Style::new().fg(muted());
         let bold = Style::new().add_modifier(Modifier::BOLD);
         Scheme {
             h1: bold,
@@ -41,13 +41,13 @@ impl Scheme {
     }
 
     pub fn color() -> Scheme {
-        let dim = Style::new().fg(dim());
+        let dim = Style::new().fg(muted());
         let accent = Style::new().fg(accent());
         Scheme {
             h1: accent.add_modifier(Modifier::BOLD),
             h2: accent,
-            h3: accent.add_modifier(Modifier::DIM),
-            code: Style::new().fg(code()),
+            h3: Style::new().fg(accent2()),
+            code: Style::new().fg(code()).bg(surface_raised()),
             link: accent.add_modifier(Modifier::UNDERLINED),
             tag: Style::new().fg(tag()),
             quote: dim.add_modifier(Modifier::ITALIC),
@@ -419,7 +419,7 @@ mod tests {
                 .find(|h| h.start == Index2::new(row, start) && h.end == Index2::new(row, end))
                 .unwrap_or_else(|| panic!("no range {row}:{start}..={end}"))
         };
-        assert_eq!(at(0, 8, 11).style.fg, Some(dim()));
+        assert_eq!(at(0, 8, 11).style.fg, Some(muted()));
         assert!(at(0, 2, 11).style.add_modifier.contains(Modifier::BOLD));
         assert!(
             at(1, 0, 9)
@@ -449,9 +449,9 @@ mod tests {
                 .find(|h| h.start == Index2::new(0, start) && h.end == Index2::new(0, end))
                 .unwrap_or_else(|| panic!("no range {start}..={end}"))
         };
-        assert_eq!(at(4, 5).style.fg, Some(dim()));
+        assert_eq!(at(4, 5).style.fg, Some(muted()));
         assert!(at(6, 6).style.add_modifier.contains(Modifier::UNDERLINED));
-        assert_eq!(at(7, 8).style.fg, Some(dim()));
+        assert_eq!(at(7, 8).style.fg, Some(muted()));
     }
 
     #[test]
@@ -471,7 +471,7 @@ mod tests {
         let link = at(0, 13, 13).style;
         assert_eq!(link.fg, Some(accent()));
         assert!(link.add_modifier.contains(Modifier::UNDERLINED));
-        assert_eq!(at(1, 0, 1).style.fg, Some(dim()));
+        assert_eq!(at(1, 0, 1).style.fg, Some(muted()));
         assert_eq!(at(1, 2, 4).style.fg, Some(accent()));
     }
 

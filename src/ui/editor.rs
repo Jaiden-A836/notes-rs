@@ -51,7 +51,7 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     }
 
     let cursor = if focused && !native {
-        Style::new().add_modifier(Modifier::REVERSED)
+        Style::new().fg(background()).bg(accent())
     } else {
         Style::reset()
     };
@@ -59,9 +59,9 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
         .wrap(wrap)
         .theme(
             EditorTheme::default()
-                .base(Style::reset())
+                .base(Style::new().fg(text_primary()))
                 .cursor_style(cursor)
-                .selection_style(Style::new().bg(dim()))
+                .selection_style(Style::new().bg(surface_raised()))
                 .hide_status_line(),
         )
         .render(inner, f.buffer_mut());
@@ -100,7 +100,8 @@ pub(super) fn draw_popup(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) 
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(dim()));
+        .border_style(Style::new().fg(border()))
+        .style(Style::new().bg(surface()));
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     let lines: Vec<Line> = popup
@@ -111,10 +112,10 @@ pub(super) fn draw_popup(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) 
             if i == popup.sel {
                 Line::from(vec![
                     Span::styled("▎", Style::new().fg(accent())),
-                    Span::raw(c.clone()),
+                    Span::styled(c.clone(), Style::new().fg(text_primary())),
                 ])
             } else {
-                Line::from(Span::styled(format!(" {c}"), Style::new().fg(dim())))
+                Line::from(Span::styled(format!(" {c}"), Style::new().fg(muted())))
             }
         })
         .collect();
@@ -135,7 +136,7 @@ impl tui_markdown::StyleSheet for MdStyle {
             (config::Highlight::Mono, _) => Style::new().add_modifier(Modifier::BOLD),
             (_, 1) => Style::new().fg(accent()).add_modifier(Modifier::BOLD),
             (_, 2) => Style::new().fg(accent()),
-            _ => Style::new().fg(accent()).add_modifier(Modifier::DIM),
+            _ => Style::new().fg(accent2()),
         }
     }
     fn heading_marker(&self, level: u8) -> &str {
@@ -143,26 +144,26 @@ impl tui_markdown::StyleSheet for MdStyle {
     }
     fn code(&self) -> Style {
         match self.0 {
-            config::Highlight::Color => Style::new().fg(code()),
-            config::Highlight::Mono => Style::new().fg(dim()),
+            config::Highlight::Color => Style::new().fg(code()).bg(surface_raised()),
+            config::Highlight::Mono => Style::new().fg(muted()),
         }
     }
     fn link(&self) -> Style {
         let s = Style::new().add_modifier(Modifier::UNDERLINED);
         match self.0 {
-            config::Highlight::Color => s.fg(accent()),
+            config::Highlight::Color => s.fg(muted()),
             config::Highlight::Mono => s,
         }
     }
     fn blockquote(&self) -> Style {
         let s = Style::new().add_modifier(Modifier::ITALIC);
         match self.0 {
-            config::Highlight::Color => s.fg(dim()),
+            config::Highlight::Color => s.fg(muted()),
             config::Highlight::Mono => s,
         }
     }
     fn metadata_block(&self) -> Style {
-        Style::new().fg(dim())
+        Style::new().fg(muted())
     }
     fn math_inline(&self) -> Style {
         Style::new()
@@ -174,7 +175,7 @@ impl tui_markdown::StyleSheet for MdStyle {
         Style::new().add_modifier(Modifier::BOLD)
     }
     fn table_border(&self) -> Style {
-        Style::new().fg(dim())
+        Style::new().fg(border())
     }
     fn alert(&self, _kind: tui_markdown::AlertKind) -> Style {
         Style::new().fg(warn())

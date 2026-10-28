@@ -151,14 +151,27 @@ struct RawConfig {
     theme: RawTheme,
 }
 
-/// Color names (`cyan`, `darkgray`, `lightblue`, …) or `#rrggbb`; unset → default.
+/// Color names (`cyan`, `darkgray`, `lightblue`, …) or `#rrggbb`; unset → "Industrial Forge"
+/// default (see `ui::theme::Palette::default`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct RawTheme {
     #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    surface: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    surface_raised: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    border: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_primary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    muted: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     accent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    dim: Option<String>,
+    accent2: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     warn: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -183,8 +196,14 @@ fn color(raw: &Option<String>, fallback: Color) -> Result<Color> {
 impl RawTheme {
     fn is_empty(&self) -> bool {
         [
+            &self.background,
+            &self.surface,
+            &self.surface_raised,
+            &self.border,
+            &self.text_primary,
+            &self.muted,
             &self.accent,
-            &self.dim,
+            &self.accent2,
             &self.warn,
             &self.err,
             &self.ok,
@@ -198,8 +217,14 @@ impl RawTheme {
     fn palette(&self) -> Result<Palette> {
         let d = Palette::default();
         Ok(Palette {
+            background: color(&self.background, d.background)?,
+            surface: color(&self.surface, d.surface)?,
+            surface_raised: color(&self.surface_raised, d.surface_raised)?,
+            border: color(&self.border, d.border)?,
+            text_primary: color(&self.text_primary, d.text_primary)?,
+            muted: color(&self.muted, d.muted)?,
             accent: color(&self.accent, d.accent)?,
-            dim: color(&self.dim, d.dim)?,
+            accent2: color(&self.accent2, d.accent2)?,
             warn: color(&self.warn, d.warn)?,
             err: color(&self.err, d.err)?,
             ok: color(&self.ok, d.ok)?,

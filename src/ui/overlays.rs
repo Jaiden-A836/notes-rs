@@ -36,27 +36,37 @@ pub(super) fn draw_confirm(
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(err()));
+        .border_style(Style::new().fg(err()))
+        .style(Style::new().bg(surface()));
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     hits.overlay = rect;
     hits.overlay_rows.clear();
     f.render_widget(
-        Span::raw(format!(
-            " {}",
-            truncate(&question, (inner.width as usize).saturating_sub(2))
-        )),
+        Span::styled(
+            format!(
+                " {}",
+                truncate(&question, (inner.width as usize).saturating_sub(2))
+            ),
+            Style::new().fg(text_primary()),
+        ),
         Rect::new(inner.x, inner.y, inner.width, 1),
     );
-    // Buttons on the second row: `y yes` (accent) and `esc no`.
+    // Buttons on the second row: `y yes` (error-colored) and `esc no`.
     let by = inner.y + 1;
     let yes_rect = Rect::new(inner.x + 1, by, yes.len() as u16, 1);
     let no_rect = Rect::new(yes_rect.right() + 2, by, no.len() as u16, 1);
     f.render_widget(
-        Span::styled(yes, Style::new().bg(err()).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            yes,
+            Style::new()
+                .bg(err())
+                .fg(background())
+                .add_modifier(Modifier::BOLD),
+        ),
         yes_rect,
     );
-    f.render_widget(Span::styled(no, Style::new().bg(dim())), no_rect);
+    f.render_widget(Span::styled(no, Style::new().bg(surface_raised())), no_rect);
     hits.overlay_rows.push((0, yes_rect));
     hits.overlay_rows.push((1, no_rect));
 }
@@ -117,7 +127,7 @@ pub(super) fn draw_picker(
         return;
     }
     f.render_widget(
-        Span::styled(" / ", Style::new().fg(dim())),
+        Span::styled(" / ", Style::new().fg(accent())),
         Rect::new(inner.x, inner.y, 3, 1),
     );
     render_field(
@@ -134,7 +144,10 @@ pub(super) fn draw_picker(
         if i == app.picker_sel {
             lines.push(Line::from(vec![
                 Span::styled(" ▎", Style::new().fg(accent())),
-                Span::styled(label, Style::new().add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    label,
+                    Style::new().fg(accent()).add_modifier(Modifier::BOLD),
+                ),
             ]));
         } else {
             lines.push(Line::from(Span::raw(format!("  {label}"))));
@@ -147,7 +160,7 @@ pub(super) fn draw_picker(
     if app.picker_rows.is_empty() {
         lines.push(Line::from(Span::styled(
             "  no other folders",
-            Style::new().fg(dim()),
+            Style::new().fg(muted()),
         )));
     }
     f.render_widget(Paragraph::new(lines), body);
@@ -198,14 +211,14 @@ pub(super) fn draw_backlinks(
         let w = inner.width as usize - 2;
         let label = truncate(&note_title, w.saturating_sub(folder.chars().count() + 2));
         let (marker, style) = if i == app.backlink_sel {
-            (" ▎", Style::new().add_modifier(Modifier::BOLD))
+            (" ▎", Style::new().fg(accent()).add_modifier(Modifier::BOLD))
         } else {
             ("  ", Style::new())
         };
         lines.push(Line::from(vec![
             Span::styled(marker, Style::new().fg(accent())),
             Span::styled(label, style),
-            Span::styled(format!("  {folder}"), Style::new().fg(dim())),
+            Span::styled(format!("  {folder}"), Style::new().fg(muted())),
         ]));
         hits.overlay_rows.push((
             i,
@@ -238,7 +251,8 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, menu: &Menu, hits: &mut Hits)
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(dim()));
+        .border_style(Style::new().fg(border()))
+        .style(Style::new().bg(surface()));
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     hits.overlay = rect;
@@ -250,7 +264,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, menu: &Menu, hits: &mut Hits)
         .map(|(i, it)| {
             let selected = i == menu.sel;
             let base = if selected {
-                Style::new().bg(dim())
+                Style::new().bg(surface_raised()).fg(accent())
             } else {
                 Style::new()
             };
@@ -273,7 +287,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, menu: &Menu, hits: &mut Hits)
                 let key_style = if selected {
                     base
                 } else {
-                    Style::new().fg(dim())
+                    Style::new().fg(muted())
                 };
                 spans.push(Span::styled(format!("{key:>3} "), key_style));
             }
@@ -286,7 +300,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, menu: &Menu, hits: &mut Hits)
 }
 
 pub(super) fn draw_browser(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hits) {
-    let dim_s = Style::new().fg(dim());
+    let dim_s = Style::new().fg(muted());
     let rect = centered(area, 66, 20);
     f.render_widget(Clear, rect);
     let title = if app.browser.first_run {
@@ -356,11 +370,18 @@ pub(super) fn draw_browser(f: &mut Frame, app: &mut App, area: Rect, hits: &mut 
     let mut lines: Vec<Line> = Vec::with_capacity(cap);
     for (i, row) in rows.iter().enumerate().skip(offset).take(cap) {
         let base = if i == sel {
-            Style::new().bg(dim())
+            Style::new().bg(surface_raised()).fg(accent())
         } else {
             Style::new()
         };
-        let marker = Span::styled(if i == sel { "▎" } else { " " }, dim_s);
+        let marker = Span::styled(
+            if i == sel { "▎" } else { " " },
+            if i == sel {
+                Style::new().fg(accent())
+            } else {
+                dim_s
+            },
+        );
         let line = match row {
             DirRow::AddHere => {
                 let text = format!(

@@ -63,7 +63,8 @@ fn width(segs: &[Seg]) -> usize {
 }
 
 pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
-    let dim_s = Style::new().fg(dim());
+    f.render_widget(Block::new().style(Style::new().bg(surface())), area);
+    let dim_s = Style::new().fg(muted());
     let n = app.visible.len();
 
     // Left: where am I.
@@ -90,7 +91,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits)
     if let Some((kind, text)) = app.status_text() {
         let color = match kind {
             StatusKind::Conflict | StatusKind::Failed => err(),
-            StatusKind::Reloaded | StatusKind::Info => dim(),
+            StatusKind::Reloaded | StatusKind::Info => muted(),
         };
         // Message follows its dot with a plain space, not ` · `.
         left.push(seg(format!("● {text}"), Style::new().fg(color)).shrink(6, vec![String::new()]));
@@ -171,7 +172,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits)
     let button = if glyph.trim().is_empty() {
         Style::new()
     } else {
-        Style::new().bg(dim())
+        Style::new().bg(surface_raised()).fg(accent())
     };
     let mut spans: Vec<Span> = vec![Span::styled(toggle.clone(), button), Span::raw(" ")];
     let x = place(left, &mut spans, area.x + prefix_w as u16, area.y, dim_s);

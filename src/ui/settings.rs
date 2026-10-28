@@ -13,18 +13,22 @@ pub(super) fn draw_settings_page(
     status: Rect,
     hits: &mut Hits,
 ) {
-    let dim_s = Style::new().fg(dim());
+    f.render_widget(Block::new().style(Style::new().bg(background())), area);
+    let dim_s = Style::new().fg(muted());
     let page = app.settings.unwrap_or_default();
     if area.width < 30 || area.height < 4 {
         return;
     }
 
-    // Header row: `‹ back` is a button (same gray block as the panel switch).
-    let button = Style::new().bg(dim());
+    // Header row: `‹ back` is a button (same raised block as the panel switch).
+    let button = Style::new().bg(surface_raised()).fg(accent());
     f.render_widget(
         Line::from(vec![
             Span::styled(" ‹ back ", button),
-            Span::styled("  settings", Style::new().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "  settings",
+                Style::new().fg(text_primary()).add_modifier(Modifier::BOLD),
+            ),
         ]),
         Rect::new(area.x, area.y, area.width, 1),
     );
@@ -41,12 +45,12 @@ pub(super) fn draw_settings_page(
     for (i, name) in SETTINGS_SECTIONS.iter().enumerate() {
         let selected = i == page.section;
         let marker = if selected {
-            Span::styled("▎", dim_s)
+            Span::styled("▎", Style::new().fg(accent()))
         } else {
             Span::raw(" ")
         };
         let style = if selected {
-            Style::new().bg(dim())
+            Style::new().bg(surface_raised()).fg(accent())
         } else {
             Style::new()
         };
@@ -67,7 +71,7 @@ pub(super) fn draw_settings_page(
     hits.settings_controls.clear();
     let mut lines: Vec<Line> = Vec::with_capacity(rows.len() + 2);
     let w = content.width as usize;
-    let on = Style::new().bg(dim());
+    let on = Style::new().bg(surface_raised()).fg(accent());
     let off = dim_s;
     // Scroll so the selected row stays visible (hint takes the last two lines).
     let cap = (content.height as usize).saturating_sub(2).max(1);
@@ -79,7 +83,12 @@ pub(super) fn draw_settings_page(
         let selected = i == page.row && row.editable();
         let y = content.y + (i - offset) as u16;
         let marker = if selected { "▎" } else { " " };
-        let mut spans: Vec<Span> = vec![Span::styled(marker.to_string(), dim_s)];
+        let marker_style = if selected {
+            Style::new().fg(accent())
+        } else {
+            dim_s
+        };
+        let mut spans: Vec<Span> = vec![Span::styled(marker.to_string(), marker_style)];
         let mut x = content.x + 1;
         let push = |spans: &mut Vec<Span>, text: String, style: Style, x: &mut u16| -> Rect {
             let width = text.chars().count() as u16;
@@ -164,6 +173,7 @@ pub(super) fn draw_settings_page(
     f.render_widget(Paragraph::new(lines), content);
 
     // Status bar: the button on the left mirrors the main screen's panel switch.
+    f.render_widget(Block::new().style(Style::new().bg(surface())), status);
     let cfg = config::config_path()
         .map(|p| config::contract_tilde(&p))
         .unwrap_or_default();

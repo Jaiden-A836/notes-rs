@@ -6,6 +6,7 @@ pub(super) fn draw_navigator(f: &mut Frame, app: &mut App, area: Rect, hits: &mu
     if area.width < 4 || area.height < 3 {
         return;
     }
+    f.render_widget(Block::new().style(Style::new().bg(surface())), area);
     let mut inner = area;
     let narrow = app.layout == Layout::Narrow;
     if narrow {
@@ -16,7 +17,7 @@ pub(super) fn draw_navigator(f: &mut Frame, app: &mut App, area: Rect, hits: &mu
         f.render_widget(
             Span::styled(
                 truncate(&text, inner.width as usize),
-                Style::new().fg(dim()),
+                Style::new().fg(muted()),
             ),
             header,
         );
@@ -40,7 +41,7 @@ pub(super) fn draw_navigator(f: &mut Frame, app: &mut App, area: Rect, hits: &mu
     f.render_widget(
         Span::styled(
             format!(" {}", "─".repeat(inner.width as usize - 2)),
-            Style::new().fg(dim()),
+            Style::new().fg(border()),
         ),
         sep,
     );
@@ -69,7 +70,7 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
     for (i, row) in app.tree_rows.iter().enumerate().skip(offset).take(height) {
         let active = row.filter().as_ref() == Some(&app.filter);
         let marker = if active {
-            Span::styled("▎", Style::new().fg(dim()))
+            Span::styled("▎", Style::new().fg(accent()))
         } else {
             Span::raw(" ")
         };
@@ -100,9 +101,9 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                     }
                 ),
                 None,
-                Style::new().fg(dim()),
+                Style::new().fg(muted()),
             ),
-            TreeRow::Header(h) => (h.to_string(), None, Style::new().fg(dim())),
+            TreeRow::Header(h) => (h.to_string(), None, Style::new().fg(muted())),
             TreeRow::Folder(d) => (
                 format!(
                     "{}{}",
@@ -131,15 +132,19 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
         let label = truncate(&label, label_w);
         let pad = label_w.saturating_sub(label.chars().count());
         let mut style = style;
-        // Selection is a gray block: never combine it with gray text (dim on dim vanishes).
+        // Selection is a raised slate block with an orange-tinted label; never combine it
+        // with muted text (muted on muted vanishes).
         let selected = focused && i == app.tree_sel && row.selectable();
         let count_style = if selected {
-            Style::new().bg(dim())
+            Style::new().bg(surface_raised()).fg(muted())
         } else {
-            Style::new().fg(dim())
+            Style::new().fg(muted())
         };
         if selected {
-            style = Style::new().bg(dim());
+            style = Style::new()
+                .bg(surface_raised())
+                .fg(accent())
+                .add_modifier(Modifier::BOLD);
         }
         lines.push(Line::from(vec![
             marker,
@@ -187,7 +192,7 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
     hits.search = search;
     if app.search_active {
         let field = Rect::new(search.x + 3, search.y, search.width - 3, 1);
-        f.render_widget(Span::styled(" / ", Style::new().fg(dim())), search);
+        f.render_widget(Span::styled(" / ", Style::new().fg(accent())), search);
         render_field(f, &mut app.query, field);
     } else {
         let q = app.query_text();
@@ -199,7 +204,7 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         f.render_widget(
             Span::styled(
                 truncate(&text, inner.width as usize),
-                Style::new().fg(dim()),
+                Style::new().fg(muted()),
             ),
             search,
         );
@@ -248,16 +253,19 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         let selected = row == app.list_sel;
         let hilite = selected && focused;
         let title_style = if hilite {
-            Style::new().bg(dim())
+            Style::new()
+                .bg(surface_raised())
+                .fg(accent())
+                .add_modifier(Modifier::BOLD)
         } else if selected {
             Style::new().add_modifier(Modifier::BOLD)
         } else {
             Style::new()
         };
         let sub_style = if hilite {
-            Style::new().bg(dim())
+            Style::new().bg(surface_raised()).fg(muted())
         } else {
-            Style::new().fg(dim())
+            Style::new().fg(muted())
         };
         let date = date_of(note, app.sort, dates);
         if compact {
@@ -306,7 +314,7 @@ pub(super) fn centered_text(f: &mut Frame, area: Rect, lines: Vec<String>) {
     let rect = Rect::new(area.x, top, area.width, n.min(area.height));
     let text: Vec<Line> = lines
         .into_iter()
-        .map(|l| Line::from(Span::styled(l, Style::new().fg(dim()))))
+        .map(|l| Line::from(Span::styled(l, Style::new().fg(muted()))))
         .collect();
     f.render_widget(Paragraph::new(text).alignment(Alignment::Center), rect);
 }

@@ -14,7 +14,9 @@ use crate::config::{self, Dates, EditorKeys, TabNumbers};
 use crate::index::Filter;
 use crate::note::Note;
 
-/// Seven-token palette, set once at startup from `config.toml` `[theme]`.
+/// "Industrial Forge" palette, set once at startup from `config.toml` `[theme]`.
+/// Semantic roles (background/surface/border/text/accent) so the look can be adjusted
+/// from one place instead of hardcoded colors scattered through the UI modules.
 pub mod theme {
     use std::sync::OnceLock;
 
@@ -22,25 +24,47 @@ pub mod theme {
 
     #[derive(Debug, Clone, Copy)]
     pub struct Palette {
+        /// Base app background (graphite).
+        pub background: Color,
+        /// Sidebar / list / dialog background (deep surface).
+        pub surface: Color,
+        /// Selected rows and raised chrome (dark slate).
+        pub surface_raised: Color,
+        /// Borders and separators (soft border).
+        pub border: Color,
+        /// Main foreground text (warm light).
+        pub text_primary: Color,
+        /// Secondary / muted text (steel blue-gray).
+        pub muted: Color,
+        /// Primary accent (burnt orange) — focus, selection, headings.
         pub accent: Color,
-        pub dim: Color,
+        /// Secondary accent (rust red) — used sparingly.
+        pub accent2: Color,
+        pub ok: Color,
         pub warn: Color,
         pub err: Color,
-        pub ok: Color,
+        /// Inline code / markdown code spans.
         pub code: Color,
+        /// `#tag` highlighting.
         pub tag: Color,
     }
 
     impl Default for Palette {
         fn default() -> Self {
             Palette {
-                accent: Color::Cyan,
-                dim: Color::DarkGray,
-                warn: Color::Yellow,
-                err: Color::Red,
-                ok: Color::Green,
-                code: Color::Yellow,
-                tag: Color::Green,
+                background: Color::Rgb(0x17, 0x1B, 0x21),
+                surface: Color::Rgb(0x22, 0x27, 0x2F),
+                surface_raised: Color::Rgb(0x34, 0x3B, 0x46),
+                border: Color::Rgb(0x48, 0x51, 0x5D),
+                text_primary: Color::Rgb(0xE5, 0xE8, 0xEE),
+                muted: Color::Rgb(0x8F, 0x9C, 0xAC),
+                accent: Color::Rgb(0xD9, 0x78, 0x39),
+                accent2: Color::Rgb(0xA9, 0x4E, 0x3B),
+                ok: Color::Rgb(0x79, 0xB8, 0x9B),
+                warn: Color::Rgb(0xD5, 0xA1, 0x5F),
+                err: Color::Rgb(0xD1, 0x7B, 0x70),
+                code: Color::Rgb(0xA5, 0xAD, 0xB9),
+                tag: Color::Rgb(0xA9, 0x4E, 0x3B),
             }
         }
     }
@@ -55,11 +79,29 @@ pub mod theme {
         PALETTE.get_or_init(Palette::default)
     }
 
+    pub fn background() -> Color {
+        get().background
+    }
+    pub fn surface() -> Color {
+        get().surface
+    }
+    pub fn surface_raised() -> Color {
+        get().surface_raised
+    }
+    pub fn border() -> Color {
+        get().border
+    }
+    pub fn text_primary() -> Color {
+        get().text_primary
+    }
+    pub fn muted() -> Color {
+        get().muted
+    }
     pub fn accent() -> Color {
         get().accent
     }
-    pub fn dim() -> Color {
-        get().dim
+    pub fn accent2() -> Color {
+        get().accent2
     }
     pub fn warn() -> Color {
         get().warn
@@ -168,8 +210,9 @@ fn overlay_block(title: String, bottom: String) -> Block<'static> {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(accent()))
-        .title(Line::from(Span::styled(title, Style::new().fg(dim()))))
-        .title_bottom(Line::from(Span::styled(bottom, Style::new().fg(dim()))).centered())
+        .style(Style::new().bg(surface()))
+        .title(Line::from(Span::styled(title, Style::new().fg(muted()))))
+        .title_bottom(Line::from(Span::styled(bottom, Style::new().fg(muted()))).centered())
 }
 
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
@@ -186,8 +229,8 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
 fn field_theme() -> EditorTheme<'static> {
     EditorTheme::default()
         .base(Style::reset())
-        .cursor_style(Style::new().add_modifier(Modifier::REVERSED))
-        .selection_style(Style::new().bg(dim()))
+        .cursor_style(Style::new().fg(background()).bg(accent()))
+        .selection_style(Style::new().bg(surface_raised()))
         .hide_status_line()
 }
 
@@ -200,6 +243,10 @@ fn render_field(f: &mut Frame, state: &mut EditorState, area: Rect) {
 
 pub fn draw(f: &mut Frame, app: &mut App) -> Hits {
     let area = f.area();
+    f.render_widget(
+        Block::new().style(Style::new().bg(background()).fg(text_primary())),
+        area,
+    );
     let layout = if area.width >= WIDE_MIN {
         Layout::Wide
     } else {
@@ -260,7 +307,7 @@ pub fn draw(f: &mut Frame, app: &mut App) -> Hits {
 }
 
 fn draw_vline(f: &mut Frame, x: u16, y: u16, height: u16, active: bool) {
-    let style = Style::new().fg(if active { accent() } else { dim() });
+    let style = Style::new().fg(if active { accent() } else { border() });
     for row in y..y + height {
         f.render_widget(Span::styled("│", style), Rect::new(x, row, 1, 1));
     }
