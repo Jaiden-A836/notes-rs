@@ -51,7 +51,7 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     }
 
     let cursor = if focused && !native {
-        Style::new().fg(background()).bg(accent())
+        emphasis_style()
     } else {
         Style::reset()
     };
@@ -61,7 +61,11 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
             EditorTheme::default()
                 .base(Style::new().fg(text_primary()))
                 .cursor_style(cursor)
-                .selection_style(Style::new().bg(surface_raised()))
+                .selection_style(
+                    Style::new()
+                        .bg(surface_raised())
+                        .add_modifier(highlight_mod()),
+                )
                 .hide_status_line(),
         )
         .render(inner, f.buffer_mut());

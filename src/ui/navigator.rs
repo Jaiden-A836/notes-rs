@@ -133,7 +133,10 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
         // with muted text (muted on muted vanishes).
         let selected = focused && i == app.tree_sel && row.selectable();
         let count_style = if selected {
-            Style::new().bg(surface_raised()).fg(muted())
+            Style::new()
+                .bg(surface_raised())
+                .fg(muted())
+                .add_modifier(highlight_mod())
         } else {
             row_bg.fg(muted())
         };
@@ -141,7 +144,7 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
             style = Style::new()
                 .bg(surface_raised())
                 .fg(accent())
-                .add_modifier(Modifier::BOLD);
+                .add_modifier(Modifier::BOLD | highlight_mod());
         }
         lines.push(Line::from(vec![
             marker,
@@ -253,14 +256,17 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
             Style::new()
                 .bg(surface_raised())
                 .fg(accent())
-                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::BOLD | highlight_mod())
         } else if selected {
             Style::new().bg(surface()).add_modifier(Modifier::BOLD)
         } else {
             Style::new().bg(surface())
         };
         let sub_style = if hilite {
-            Style::new().bg(surface_raised()).fg(muted())
+            Style::new()
+                .bg(surface_raised())
+                .fg(muted())
+                .add_modifier(highlight_mod())
         } else {
             Style::new().bg(surface()).fg(muted())
         };

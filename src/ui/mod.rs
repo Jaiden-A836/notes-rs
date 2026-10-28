@@ -20,7 +20,186 @@ use crate::note::Note;
 pub mod theme {
     use std::sync::OnceLock;
 
-    use ratatui::style::Color;
+    use ratatui::style::{Color, Modifier, Style};
+
+    /// Color capability of the attached terminal, detected conservatively from environment
+    /// variables (never assumed from `TERM` alone, never forced when unsupported).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ColorMode {
+        TrueColor,
+        Ansi256,
+        Basic,
+        /// `NO_COLOR` is set, or the terminal reports no color support at all.
+        NoColor,
+    }
+
+    impl ColorMode {
+        pub fn label(self) -> &'static str {
+            match self {
+                ColorMode::TrueColor => "truecolor (24-bit)",
+                ColorMode::Ansi256 => "256-color",
+                ColorMode::Basic => "basic (16-color) ANSI",
+                ColorMode::NoColor => "no color",
+            }
+        }
+    }
+
+    /// Reads `NO_COLOR`, `COLORTERM` and `TERM` to pick a rendering mode. `COLORTERM` is the
+    /// de-facto signal for truecolor support; `TERM` alone is only trusted for the common
+    /// `*256color*` and `dumb` cases, never assumed to imply truecolor.
+    pub fn detect_color_mode() -> ColorMode {
+        if std::env::var_os("NO_COLOR").is_some() {
+            return ColorMode::NoColor;
+        }
+        let term = std::env::var("TERM").unwrap_or_default();
+        if term == "dumb" || term.is_empty() {
+            return ColorMode::NoColor;
+        }
+        let colorterm = std::env::var("COLORTERM")
+            .unwrap_or_default()
+            .to_lowercase();
+        if colorterm.contains("truecolor") || colorterm.contains("24bit") {
+            return ColorMode::TrueColor;
+        }
+        if term.contains("256color") {
+            return ColorMode::Ansi256;
+        }
+        ColorMode::Basic
+    }
+
+    static MODE: OnceLock<ColorMode> = OnceLock::new();
+
+    /// The color mode selected for this run (detected once, on first use).
+    pub fn mode() -> ColorMode {
+        *MODE.get_or_init(detect_color_mode)
+    }
+
+    /// Nearest xterm 256-color palette index for an RGB triple (6x6x6 cube plus the 24-step
+    /// greyscale ramp), used to downgrade the truecolor theme when truecolor isn't available.
+    fn nearest_256(r: u8, g: u8, b: u8) -> u8 {
+        const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
+        let level_index = |v: u8| -> usize {
+            LEVELS
+                .iter()
+                .enumerate()
+                .min_by_key(|&(_, &l)| (l - v as i32).abs())
+                .map(|(i, _)| i)
+                .unwrap()
+        };
+        let dist = |a: (i32, i32, i32), b: (i32, i32, i32)| {
+            let (dr, dg, db) = (a.0 - b.0, a.1 - b.1, a.2 - b.2);
+            dr * dr + dg * dg + db * db
+        };
+        let (ri, gi, bi) = (level_index(r), level_index(g), level_index(b));
+        let cube_rgb = (LEVELS[ri], LEVELS[gi], LEVELS[bi]);
+        let cube_index = 16 + 36 * ri + 6 * gi + bi;
+        let cube_dist = dist(cube_rgb, (r as i32, g as i32, b as i32));
+
+        let gray = (r as i32 + g as i32 + b as i32) / 3;
+        let gray_step = (((gray - 8).max(0)) / 10).min(23);
+        let gray_val = 8 + 10 * gray_step;
+        let gray_index = 232 + gray_step;
+        let gray_dist = dist(
+            (gray_val, gray_val, gray_val),
+            (r as i32, g as i32, b as i32),
+        );
+
+        if gray_dist < cube_dist {
+            gray_index as u8
+        } else {
+            cube_index as u8
+        }
+    }
+
+    fn downgrade(c: Color, mode: ColorMode) -> Color {
+        match mode {
+            ColorMode::TrueColor => c,
+            ColorMode::Ansi256 => match c {
+                Color::Rgb(r, g, b) => Color::Indexed(nearest_256(r, g, b)),
+                other => other,
+            },
+            ColorMode::Basic | ColorMode::NoColor => c,
+        }
+    }
+
+    /// Adapts a (truecolor) theme palette to the given rendering capability. Truecolor passes
+    /// through unchanged; 256-color maps every RGB value to its nearest palette index; basic
+    /// ANSI swaps in a restrained, high-contrast 16-color set that keeps semantic roles
+    /// distinguishable; no-color clears every role to the terminal default and leans on
+    /// [`highlight_mod`]/[`emphasis_style`] (modifiers, not colors) for emphasis.
+    pub fn adapt(p: Palette, mode: ColorMode) -> Palette {
+        match mode {
+            ColorMode::TrueColor => p,
+            ColorMode::Ansi256 => Palette {
+                background: downgrade(p.background, mode),
+                surface: downgrade(p.surface, mode),
+                surface_raised: downgrade(p.surface_raised, mode),
+                border: downgrade(p.border, mode),
+                text_primary: downgrade(p.text_primary, mode),
+                muted: downgrade(p.muted, mode),
+                accent: downgrade(p.accent, mode),
+                accent2: downgrade(p.accent2, mode),
+                ok: downgrade(p.ok, mode),
+                warn: downgrade(p.warn, mode),
+                err: downgrade(p.err, mode),
+                code: downgrade(p.code, mode),
+                tag: downgrade(p.tag, mode),
+            },
+            ColorMode::Basic => Palette {
+                background: Color::Black,
+                surface: Color::Black,
+                surface_raised: Color::DarkGray,
+                border: Color::DarkGray,
+                text_primary: Color::White,
+                muted: Color::Gray,
+                accent: Color::Yellow,
+                accent2: Color::Red,
+                ok: Color::Green,
+                warn: Color::Yellow,
+                err: Color::Red,
+                code: Color::Cyan,
+                tag: Color::Red,
+            },
+            ColorMode::NoColor => Palette {
+                background: Color::Reset,
+                surface: Color::Reset,
+                surface_raised: Color::Reset,
+                border: Color::Reset,
+                text_primary: Color::Reset,
+                muted: Color::Reset,
+                accent: Color::Reset,
+                accent2: Color::Reset,
+                ok: Color::Reset,
+                warn: Color::Reset,
+                err: Color::Reset,
+                code: Color::Reset,
+                tag: Color::Reset,
+            },
+        }
+    }
+
+    /// Modifier-based emphasis for rows/spans that would otherwise rely purely on a background
+    /// color change (selection highlights). In [`ColorMode::NoColor`] there is no background
+    /// color to lean on, so selection falls back to reverse video; other modes already get
+    /// enough contrast from color and add nothing extra here.
+    pub fn highlight_mod() -> Modifier {
+        if mode() == ColorMode::NoColor {
+            Modifier::REVERSED
+        } else {
+            Modifier::empty()
+        }
+    }
+
+    /// Style for the one strong "inverted" emphasis spot in the UI (the drawn cursor block).
+    /// Normally accent-on-background; in [`ColorMode::NoColor`] that degrades to reverse video
+    /// so the cursor stays visible without emitting any color codes.
+    pub fn emphasis_style() -> Style {
+        if mode() == ColorMode::NoColor {
+            Style::new().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new().fg(background()).bg(accent())
+        }
+    }
 
     #[derive(Debug, Clone, Copy)]
     pub struct Palette {
@@ -71,8 +250,11 @@ pub mod theme {
 
     static PALETTE: OnceLock<Palette> = OnceLock::new();
 
+    /// Detects terminal color capability and resolves `p` (the configured or default
+    /// truecolor theme) down to whatever that terminal can actually render.
     pub fn init(p: Palette) {
-        let _ = PALETTE.set(p);
+        let m = mode();
+        let _ = PALETTE.set(adapt(p, m));
     }
 
     fn get() -> &'static Palette {
