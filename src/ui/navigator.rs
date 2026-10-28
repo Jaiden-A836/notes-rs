@@ -70,9 +70,9 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
     for (i, row) in app.tree_rows.iter().enumerate().skip(offset).take(height) {
         let active = row.filter().as_ref() == Some(&app.filter);
         let marker = if active {
-            Span::styled("▎", Style::new().fg(accent()))
+            Span::styled("▎", Style::new().bg(surface()).fg(accent()))
         } else {
-            Span::raw(" ")
+            Span::styled(" ", Style::new().bg(surface()))
         };
         let glyph = |has: bool, key: String, depth: usize| {
             let g = if !has {
@@ -84,13 +84,10 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
             };
             format!("{}{g}", " ".repeat(depth * TREE_INDENT as usize))
         };
+        let row_bg = Style::new().bg(surface());
         let (label, count, style): (String, Option<usize>, Style) = match row {
-            TreeRow::All => (
-                "All notes".into(),
-                Some(app.store.notes.len()),
-                Style::new(),
-            ),
-            TreeRow::Trash => ("Trash".into(), Some(app.store.trash.len()), Style::new()),
+            TreeRow::All => ("All notes".into(), Some(app.store.notes.len()), row_bg),
+            TreeRow::Trash => ("Trash".into(), Some(app.store.trash.len()), row_bg),
             TreeRow::Header("tags") => (
                 format!(
                     "{} tags",
@@ -101,9 +98,9 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                     }
                 ),
                 None,
-                Style::new().fg(muted()),
+                row_bg.fg(muted()),
             ),
-            TreeRow::Header(h) => (h.to_string(), None, Style::new().fg(muted())),
+            TreeRow::Header(h) => (h.to_string(), None, row_bg.fg(muted())),
             TreeRow::Folder(d) => (
                 format!(
                     "{}{}",
@@ -111,7 +108,7 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                     d.name
                 ),
                 Some(d.count),
-                Style::new(),
+                row_bg,
             ),
             TreeRow::Tag(t) => (
                 format!(
@@ -120,7 +117,7 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                     t.name
                 ),
                 Some(t.count),
-                Style::new(),
+                row_bg,
             ),
         };
         let count_s = if app.cfg.appearance.counts {
@@ -138,7 +135,7 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
         let count_style = if selected {
             Style::new().bg(surface_raised()).fg(muted())
         } else {
-            Style::new().fg(muted())
+            row_bg.fg(muted())
         };
         if selected {
             style = Style::new()
@@ -258,14 +255,14 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
                 .fg(accent())
                 .add_modifier(Modifier::BOLD)
         } else if selected {
-            Style::new().add_modifier(Modifier::BOLD)
+            Style::new().bg(surface()).add_modifier(Modifier::BOLD)
         } else {
-            Style::new()
+            Style::new().bg(surface())
         };
         let sub_style = if hilite {
             Style::new().bg(surface_raised()).fg(muted())
         } else {
-            Style::new().fg(muted())
+            Style::new().bg(surface()).fg(muted())
         };
         let date = date_of(note, app.sort, dates);
         if compact {
@@ -312,9 +309,10 @@ pub(super) fn centered_text(f: &mut Frame, area: Rect, lines: Vec<String>) {
     let n = lines.len() as u16;
     let top = area.y + area.height.saturating_sub(n) / 2;
     let rect = Rect::new(area.x, top, area.width, n.min(area.height));
+    f.render_widget(Block::new().style(Style::new().bg(surface())), area);
     let text: Vec<Line> = lines
         .into_iter()
-        .map(|l| Line::from(Span::styled(l, Style::new().fg(muted()))))
+        .map(|l| Line::from(Span::styled(l, Style::new().bg(surface()).fg(muted()))))
         .collect();
     f.render_widget(Paragraph::new(text).alignment(Alignment::Center), rect);
 }
