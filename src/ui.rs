@@ -1,7 +1,7 @@
 use chrono::{DateTime, Datelike, Local};
 use edtui::{EditorMode, EditorState, EditorTheme, EditorView};
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout as RLayout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout as RLayout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
@@ -350,6 +350,7 @@ pub struct Hits {
     pub settings_controls: Vec<(usize, usize, Rect)>,
     pub status_keys: Rect,
     pub status_help: Rect,
+    pub status_quit: Rect,
     pub status_sort: Rect,
     pub status_filter: Rect,
     /// `↩ N` backlinks count of the active note.
@@ -379,7 +380,7 @@ pub fn tree_glyph_x(tree: Rect, depth: usize) -> u16 {
     tree.x + 1 + depth as u16 * TREE_INDENT
 }
 
-fn truncate(s: &str, width: usize) -> String {
+pub(crate) fn truncate(s: &str, width: usize) -> String {
     let n = s.chars().count();
     if n <= width {
         return s.to_string();
@@ -487,7 +488,51 @@ pub fn draw(f: &mut Frame, app: &mut App) -> Hits {
     }
 
     draw_overlays(f, app, area, &mut hits);
+    draw_drag_ghost(f, app, area);
     hits
+}
+
+fn ghost_rect(area: Rect, pos: Position, w: u16) -> Rect {
+    let mut x = pos.x.saturating_add(1);
+    let right = area.x.saturating_add(area.width);
+    if x < area.x {
+        x = area.x;
+    }
+    if x.saturating_add(w) > right {
+        x = right.saturating_sub(w);
+    }
+    let mut y = pos.y.max(area.y);
+    let bottom = area.y.saturating_add(area.height);
+    if y >= bottom {
+        y = bottom.saturating_sub(1);
+    }
+    Rect::new(x, y, w, 1)
+}
+
+fn draw_drag_ghost(f: &mut Frame, app: &App, area: Rect) {
+    let Some(drag) = app.drag.as_ref().filter(|d| d.active) else {
+        return;
+    };
+    let text = drag.ghost_text();
+    let width = (text.chars().count() as u16).min(area.width);
+    if width == 0 {
+        return;
+    }
+    let rect = ghost_rect(area, drag.pos, width);
+    if rect.width == 0 {
+        return;
+    }
+    f.render_widget(Clear, rect);
+    let style = if app.drop_ok() {
+        Style::new()
+            .bg(surface_raised())
+            .fg(accent())
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().bg(surface_raised()).fg(err())
+    };
+    f.render_widget(Block::new().style(style), rect);
+    f.render_widget(Paragraph::new(Line::from(Span::styled(text, style))), rect);
 }
 
 fn draw_vline(f: &mut Frame, x: u16, y: u16, height: u16, active: bool) {

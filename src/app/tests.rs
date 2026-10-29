@@ -1,6 +1,6 @@
 //! Headless behaviour tests: drive `App` through `on_key`/`on_external` with a temp vault.
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::time::SystemTime;
 
@@ -10,6 +10,7 @@ use super::*;
 use crate::config::{Appearance, Config, Editor};
 use crate::store::Store;
 use crate::ui::theme::Palette;
+use std::collections::BTreeMap;
 
 /// Temp vault + app. The `Sender` keeps the watch channel open; drop order is irrelevant.
 pub(super) struct Fixture {
@@ -26,6 +27,7 @@ pub(super) fn config(dir: &Path) -> Config {
         path: None,
         appearance: Appearance::default(),
         editor: Editor::default(),
+        keys: BTreeMap::new(),
         theme: Palette::default(),
     }
 }
@@ -853,4 +855,40 @@ fn batch_bar_delete_is_clickable() {
     ));
     app.on_key(key(KeyCode::Char('n')));
     assert_eq!(app.store.notes.len(), 2);
+}
+
+#[test]
+fn ctrl_c_copies_and_does_not_quit() {
+    let mut f = fixture(&[("a.md", "# A\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.on_key(ctrl('c'));
+    assert!(!app.quit);
+    app.on_key(ctrl('q'));
+    assert!(app.quit);
+}
+
+#[test]
+fn dest_allowed_rejects_the_same_folder() {
+    let file = PathBuf::from("/tmp/notes/a.md");
+    let folder = PathBuf::from("/tmp/notes");
+    assert!(!dest_allowed(std::slice::from_ref(&file), &folder));
+    assert!(dest_allowed(
+        std::slice::from_ref(&file),
+        Path::new("/tmp/other")
+    ));
+}
+
+#[test]
+fn dropping_a_note_on_a_folder_moves_it() {
+    let mut f = fixture(&[("a.md", "# A\n")]);
+    let dest = f.dir.join("work");
+    fs::create_dir_all(&dest).unwrap();
+    f.app.store = Store::load(std::slice::from_ref(&f.dir)).unwrap();
+    f.app.refresh();
+    let src = note_path(&f.app, "a.md");
+    f.app.begin_drag_for_test(src.clone());
+    f.app.finish_drop_for_test(dest.clone());
+    assert!(dest.join("a.md").exists());
+    assert!(!src.exists());
 }

@@ -142,7 +142,20 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits)
             right.push(hit(mode, dim_s, &mut hits.status_keys).shrink(5, vec![short]));
         }
     }
+    if let Some(drag) = app.drag.as_ref().filter(|d| d.active) {
+        let n = drag.sources.len();
+        let ok = app.drop_ok();
+        right.push(seg(
+            if ok {
+                format!("dragging {n}")
+            } else {
+                format!("dragging {n} · invalid")
+            },
+            Style::new().fg(if ok { accent() } else { err() }),
+        ));
+    }
     right.push(hit("? help", dim_s, &mut hits.status_help).shrink(4, vec!["?".into()]));
+    right.push(hit("ctrl+q quit", dim_s, &mut hits.status_quit).shrink(4, vec!["quit".into()]));
     right.push(hit("settings", dim_s, &mut hits.settings_link).shrink(4, vec!["⚙".into()]));
 
     // The switch is a small button: ` << ` on the same gray block used for selections.

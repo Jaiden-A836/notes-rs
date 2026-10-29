@@ -51,6 +51,10 @@ impl App {
     }
 
     fn overlay_key(&mut self, k: KeyEvent) {
+        if self.keymap.action(&k) == Some(keymap::Action::Quit) {
+            self.quit = true;
+            return;
+        }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match self.overlay.clone() {
             Overlay::Confirm(action) => {
@@ -155,9 +159,17 @@ impl App {
         {
             return;
         }
-        if let Some(action) = keymap::lookup(&k) {
-            self.run_action(action);
+        if k.code == KeyCode::Esc && self.drag.take().is_some() {
+            self.set_status(StatusKind::Info, "drag cancelled".into());
             return;
+        }
+        if let Some(action) = self.keymap.action(&k) {
+            let emacs_bol =
+                in_editor && action == keymap::Action::SelectAll && self.keys == EditorKeys::Emacs;
+            if !emacs_bol {
+                self.run_action(action);
+                return;
+            }
         }
         match k.code {
             KeyCode::Char('?') if !in_editor && !self.search_active => self.open_help(),
@@ -189,6 +201,11 @@ impl App {
             A::Settings => self.open_settings(),
             A::NextPane => self.cycle_focus(true),
             A::PrevPane => self.cycle_focus(false),
+            A::Copy => self.copy_action(),
+            A::Cut => self.cut_action(),
+            A::Paste => self.paste_action(),
+            A::SelectAll => self.select_all_action(),
+            A::CopyPath => self.copy_current_path(),
             A::Doc => {}
         }
     }
@@ -385,13 +402,6 @@ impl App {
 
     pub(super) fn list_key(&mut self, k: KeyEvent) {
         let g = std::mem::take(&mut self.pending_g);
-        let command = k.modifiers.contains(KeyModifiers::CONTROL)
-            || k.modifiers.contains(KeyModifiers::SUPER)
-            || k.modifiers.contains(KeyModifiers::META);
-        if command && matches!(k.code, KeyCode::Char('a') | KeyCode::Char('A')) {
-            self.select_all_visible();
-            return;
-        }
         if let Some((delta, extend)) = list_step(&k) {
             if extend {
                 self.extend_list(delta);
@@ -432,6 +442,66 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             _ => {}
         }
+    }
+
+    fn copy_action(&mut self) {
+        if self.search_active && self.focus == Pane::List {
+            let text = self.query_text();
+            if !text.is_empty() {
+                self.copy_to_clipboard(&text);
+            }
+            return;
+        }
+        if self.focus == Pane::Editor {
+            self.editor_clipboard(menu::MenuAction::Copy);
+            return;
+        }
+        let titles: Vec<String> = self
+            .paths_or_cursor()
+            .iter()
+            .filter_map(|p| self.note_by_path(p).map(|(n, _)| n.title.clone()))
+            .collect();
+        if titles.is_empty() {
+            return;
+        }
+        self.copy_to_clipboard(&titles.join("\n"));
+    }
+
+    fn cut_action(&mut self) {
+        if self.focus == Pane::Editor {
+            self.editor_clipboard(menu::MenuAction::Cut);
+        }
+    }
+
+    fn paste_action(&mut self) {
+        if self.search_active && self.focus == Pane::List {
+            if let Some(text) = menu::clipboard_text() {
+                self.query_handler.on_paste_event(text, &mut self.query);
+                self.on_query_changed();
+            }
+            return;
+        }
+        if self.focus == Pane::Editor {
+            self.editor_clipboard(menu::MenuAction::Paste);
+        }
+    }
+
+    fn select_all_action(&mut self) {
+        if self.focus == Pane::Editor {
+            return;
+        }
+        self.select_all_visible();
+    }
+
+    fn copy_current_path(&mut self) {
+        if let Some(p) = self.paths_or_cursor().first() {
+            self.copy_to_clipboard(&p.display().to_string());
+        }
+    }
+
+    fn editor_clipboard(&mut self, action: menu::MenuAction) {
+        self.focus = Pane::Editor;
+        self.run_menu(action);
     }
 
     pub(super) fn tree_key(&mut self, k: KeyEvent) {

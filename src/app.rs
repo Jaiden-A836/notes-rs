@@ -146,6 +146,44 @@ pub enum Overlay {
     Browse,
 }
 
+/// Internal list drag (TUI mouse only; not desktop-native DnD).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drag {
+    pub sources: Vec<PathBuf>,
+    pub start: Position,
+    pub pos: Position,
+    pub active: bool,
+    pub label: String,
+}
+
+impl Drag {
+    pub fn ghost_text(&self) -> String {
+        if self.sources.len() != 1 {
+            format!(" {} items ", self.sources.len())
+        } else {
+            let name = crate::ui::truncate(&self.label, 22);
+            format!(" · {name} ")
+        }
+    }
+}
+
+/// True when `dest` is a folder the sources may be moved into.
+pub fn dest_allowed(sources: &[PathBuf], dest: &Path) -> bool {
+    if sources.is_empty() {
+        return false;
+    }
+    if sources.iter().any(|s| s == dest) {
+        return false;
+    }
+    if sources
+        .iter()
+        .all(|s| s.parent().is_some_and(|p| p == dest))
+    {
+        return false;
+    }
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SortMode {
     #[default]
@@ -236,6 +274,7 @@ pub struct App {
     editor_handler: EditorEventHandler,
     /// Key scheme the running editor handler uses; switched live by the settings page.
     pub keys: EditorKeys,
+    pub keymap: keymap::Keymap,
     pub sort: SortMode,
     pub popup: Option<Popup>,
     pub prompt: EditorState,
@@ -271,6 +310,8 @@ pub struct App {
     last_click: Option<(usize, Instant)>,
     /// Sidebar separator being dragged: screen column where the sidebar starts.
     pub sidebar_drag: Option<u16>,
+    /// Internal list drag (TUI mouse only; not desktop-native DnD).
+    pub drag: Option<Drag>,
     session_ready: bool,
     session_warned: bool,
     quit: bool,
@@ -327,6 +368,7 @@ impl App {
         watchers: Vec<RecommendedWatcher>,
     ) -> Self {
         let keys = cfg.editor.keys;
+        let keymap = keymap::Keymap::resolve(&cfg.keys);
         let editor_handler = match keys {
             EditorKeys::Emacs => EditorEventHandler::emacs_mode(),
             EditorKeys::Vim => EditorEventHandler::vim_mode(),
@@ -352,6 +394,7 @@ impl App {
             active: 0,
             editor_handler,
             keys,
+            keymap,
             sort: SortMode::default(),
             popup: None,
             prompt: single_line(""),
@@ -378,10 +421,14 @@ impl App {
             pending_g: false,
             last_click: None,
             sidebar_drag: None,
+            drag: None,
             session_ready: false,
             session_warned: false,
             quit: false,
         };
+        if !app.keymap.warnings.is_empty() {
+            app.set_status(StatusKind::Failed, app.keymap.warnings.join("; "));
+        }
         app.refresh();
         app
     }

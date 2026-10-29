@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -136,6 +137,8 @@ pub struct Config {
     pub path: Option<PathBuf>,
     pub appearance: Appearance,
     pub editor: Editor,
+    /// `action = "chord · chord"` overrides, resolved by `app::keymap`.
+    pub keys: BTreeMap<String, String>,
     pub theme: Palette,
 }
 
@@ -147,6 +150,8 @@ struct RawConfig {
     notes_dir: Option<String>,
     appearance: Appearance,
     editor: Editor,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    keys: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "RawTheme::is_empty")]
     theme: RawTheme,
 }
@@ -339,6 +344,7 @@ pub fn load(cli_dir: Option<PathBuf>) -> Result<Config> {
         path,
         appearance,
         editor,
+        keys: raw.keys,
         theme: raw.theme.palette()?,
     })
 }
@@ -356,6 +362,7 @@ pub fn save(cfg: &Config) -> Result<()> {
     }
     raw.appearance = cfg.appearance;
     raw.editor = cfg.editor.clone();
+    raw.keys = cfg.keys.clone();
     let text = toml::to_string_pretty(&raw)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;

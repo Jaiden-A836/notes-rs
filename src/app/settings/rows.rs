@@ -167,7 +167,11 @@ impl App {
                     (Scope::Editor, "editor"),
                 ] {
                     rows.push(header(name));
-                    rows.extend(keymap::in_scope(scope).map(|b| info(b.label, b.keys_label())));
+                    rows.extend(
+                        self.keymap
+                            .in_scope(scope)
+                            .map(|e| info(e.label, e.keys.clone())),
+                    );
                 }
                 rows.push(header(match self.keys {
                     EditorKeys::Emacs => "editor · emacs",
@@ -196,6 +200,10 @@ impl App {
                 ));
                 rows.push(info("shift+drag", "the terminal's own selection".into()));
                 rows.push(info("drag the │ line", "resize the sidebar".into()));
+                rows.push(info(
+                    "drag a note onto a folder",
+                    "move; drop on Trash to delete".into(),
+                ));
                 rows
             }
             _ => vec![
@@ -232,7 +240,7 @@ impl App {
             "folders" if self.cfg.roots_fixed => "folders are fixed by --dir for this session",
             "folders" => "click × to remove · J/K reorder · a add · d remove",
             "appearance" | "editor" => "click a value to set it · h/l or enter to cycle",
-            "keys" => "bindings are fixed for now — remapping comes later",
+            "keys" => "override chords in config.toml [keys]; ctrl+q quits, ctrl+c copies",
             _ => "",
         }
     }

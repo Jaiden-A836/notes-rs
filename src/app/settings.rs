@@ -114,7 +114,7 @@ impl App {
         let editable_roots = folders && !self.cfg.roots_fixed;
         match k.code {
             KeyCode::Esc | KeyCode::F(2) => self.close_settings(),
-            _ if keymap::lookup(&k) == Some(keymap::Action::Quit) => {
+            _ if self.keymap.action(&k) == Some(keymap::Action::Quit) => {
                 self.close_settings();
                 self.quit = true;
             }

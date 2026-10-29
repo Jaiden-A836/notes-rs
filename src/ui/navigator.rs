@@ -131,6 +131,17 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
         let mut style = style;
         // Selection is a raised slate block with an orange-tinted label; never combine it
         // with muted text (muted on muted vanishes).
+        let y = area.y + (i - offset) as u16;
+        let rect = Rect::new(area.x, y, area.width, 1);
+        let drag = app.drag.as_ref().filter(|d| d.active);
+        let hovered = drag.is_some_and(|d| rect.contains(d.pos));
+        let droppable = match row {
+            TreeRow::Folder(f) => {
+                drag.is_some_and(|d| crate::app::dest_allowed(&d.sources, &f.dir))
+            }
+            TreeRow::Trash => drag.is_some(),
+            _ => false,
+        };
         let selected = focused && i == app.tree_sel && row.selectable();
         let count_style = if selected {
             Style::new()
@@ -146,13 +157,22 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                 .fg(accent())
                 .add_modifier(Modifier::BOLD | highlight_mod());
         }
+        if hovered && drag.is_some() {
+            style = if droppable {
+                Style::new()
+                    .bg(surface_raised())
+                    .fg(accent())
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().bg(surface_raised()).fg(err())
+            };
+        }
         lines.push(Line::from(vec![
             marker,
             Span::styled(format!("{label}{} ", " ".repeat(pad)), style),
             Span::styled(count_s, count_style),
         ]));
-        let y = area.y + (i - offset) as u16;
-        hits.tree_rows.push(Rect::new(area.x, y, area.width, 1));
+        hits.tree_rows.push(rect);
     }
     f.render_widget(Paragraph::new(lines), area);
 }
@@ -268,7 +288,14 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         let selected = row == app.list_sel;
         let hilite = selected && focused;
         let marked = picked.contains(&note.path);
-        let title_style = if hilite || marked {
+        let dragging = app
+            .drag
+            .as_ref()
+            .filter(|d| d.active)
+            .is_some_and(|d| d.sources.iter().any(|p| p == &note.path));
+        let title_style = if dragging {
+            Style::new().bg(surface_raised()).fg(muted())
+        } else if hilite || marked {
             Style::new()
                 .bg(surface_raised())
                 .fg(accent())

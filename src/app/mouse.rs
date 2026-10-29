@@ -1,8 +1,16 @@
 //! Mouse routing and hit-testing against `Hits`.
 
+use std::path::PathBuf;
+
 use ratatui::layout::Rect;
 
 use super::*;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DropTarget {
+    Folder(PathBuf),
+    Trash,
+}
 
 /// What a left click landed on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +22,7 @@ enum Target {
     PanelSwitch,
     StatusKeys,
     StatusHelp,
+    StatusQuit,
     StatusSort,
     StatusFilter,
     StatusBacklinks,
@@ -74,6 +83,12 @@ impl App {
             }
             return;
         }
+        if let Some(drag) = self.drag.as_mut() {
+            drag.pos = pos;
+        }
+        if self.handle_item_drag(m, pos) {
+            return;
+        }
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let dir: isize = if m.kind == MouseEventKind::ScrollDown {
@@ -101,6 +116,7 @@ impl App {
                 Some(Target::PanelSwitch) => self.toggle_sidebar(),
                 Some(Target::StatusKeys) => self.toggle_editor_keys(),
                 Some(Target::StatusHelp) => self.open_help(),
+                Some(Target::StatusQuit) => self.quit = true,
                 Some(Target::StatusSort) => self.cycle_sort(),
                 Some(Target::StatusFilter) => self.reveal_filter(),
                 Some(Target::StatusBacklinks) => {
@@ -152,6 +168,8 @@ impl App {
                             self.pin_active();
                         }
                         self.focus = Pane::Editor;
+                    } else {
+                        self.begin_drag(pos);
                     }
                 }
                 Some(Target::Batch(op)) => self.run_batch(op),
@@ -310,12 +328,13 @@ impl App {
         if let Some(&(i, _)) = h.tabs.iter().find(|(_, r)| r.contains(pos)) {
             return Some(Target::Tab(i));
         }
-        let flat: [(Rect, Target); 11] = [
+        let flat: [(Rect, Target); 12] = [
             (h.tab_close, Target::TabClose),
             (h.tab_new, Target::TabNew),
             (h.sidebar_toggle, Target::PanelSwitch),
             (h.status_keys, Target::StatusKeys),
             (h.status_help, Target::StatusHelp),
+            (h.status_quit, Target::StatusQuit),
             (h.status_sort, Target::StatusSort),
             (h.status_filter, Target::StatusFilter),
             (h.status_backlinks, Target::StatusBacklinks),
@@ -378,6 +397,116 @@ impl App {
             self.toggle_collapse(i);
         } else {
             self.apply_tree(i, false);
+        }
+    }
+
+    pub fn drop_ok(&self) -> bool {
+        let Some(drag) = self.drag.as_ref().filter(|d| d.active) else {
+            return false;
+        };
+        match self.drop_target_at(drag.pos) {
+            Some(DropTarget::Folder(p)) => dest_allowed(&drag.sources, &p),
+            Some(DropTarget::Trash) => true,
+            None => false,
+        }
+    }
+
+    fn drop_target_at(&self, pos: Position) -> Option<DropTarget> {
+        let i = self.hits.tree_rows.iter().position(|r| r.contains(pos))?;
+        let i = self.tree_offset + i;
+        match self.tree_rows.get(i) {
+            Some(TreeRow::Folder(f)) => Some(DropTarget::Folder(f.dir.clone())),
+            Some(TreeRow::Trash) => Some(DropTarget::Trash),
+            _ => None,
+        }
+    }
+
+    fn handle_item_drag(&mut self, m: MouseEvent, pos: Position) -> bool {
+        match m.kind {
+            MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Moved => {
+                let Some(drag) = self.drag.as_mut() else {
+                    return false;
+                };
+                drag.pos = pos;
+                if !drag.active {
+                    let dx = (pos.x as i32 - drag.start.x as i32).abs();
+                    let dy = (pos.y as i32 - drag.start.y as i32).abs();
+                    if dx >= 2 || dy >= 1 {
+                        drag.active = true;
+                    }
+                }
+                matches!(m.kind, MouseEventKind::Drag(_)) || drag.active
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let Some(drag) = self.drag.take() else {
+                    return false;
+                };
+                if drag.active {
+                    self.finish_drop(drag, pos);
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn begin_drag(&mut self, pos: Position) {
+        let sources = self.paths_or_cursor();
+        if sources.is_empty() {
+            return;
+        }
+        let label = self
+            .note_by_path(&sources[0])
+            .map(|(n, _)| n.title.clone())
+            .unwrap_or_else(|| file_name(&sources[0]));
+        self.drag = Some(Drag {
+            sources,
+            start: pos,
+            pos,
+            active: false,
+            label,
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) fn begin_drag_for_test(&mut self, src: PathBuf) {
+        let label = self
+            .note_by_path(&src)
+            .map(|(n, _)| n.title.clone())
+            .unwrap_or_else(|| file_name(&src));
+        self.drag = Some(Drag {
+            sources: vec![src],
+            start: Position::new(0, 0),
+            pos: Position::new(0, 0),
+            active: true,
+            label,
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) fn finish_drop_for_test(&mut self, dest: PathBuf) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        self.move_paths(drag.sources, &dest);
+    }
+
+    fn finish_drop(&mut self, drag: Drag, pos: Position) {
+        match self.drop_target_at(pos) {
+            Some(DropTarget::Folder(dir)) => {
+                if !dest_allowed(&drag.sources, &dir) {
+                    self.set_status(StatusKind::Info, "already there".into());
+                    return;
+                }
+                self.move_paths(drag.sources, &dir);
+            }
+            Some(DropTarget::Trash) => {
+                self.overlay = Overlay::Confirm(ConfirmAction::TrashNotes(drag.sources));
+            }
+            None => {
+                self.set_status(StatusKind::Info, "drop cancelled".into());
+            }
         }
     }
 }
