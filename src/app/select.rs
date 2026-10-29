@@ -15,44 +15,48 @@ impl App {
         notes.get(idx).map(|n| n.path.clone())
     }
 
-    /// Drop selections that are no longer in the current list.
+    /// Drop selections whose files are gone. Notes hidden by the folder or search stay selected.
     pub(super) fn prune_selection(&mut self) {
+        self.sel_anchor = self.sel_anchor.min(self.visible.len().saturating_sub(1));
         if self.selected.is_empty() {
-            self.sel_anchor = self.sel_anchor.min(self.visible.len().saturating_sub(1));
             return;
         }
-        let notes = if self.filter == Filter::Trash {
-            &self.store.trash
-        } else {
-            &self.store.notes
-        };
         let keep: HashSet<PathBuf> = self
-            .visible
+            .store
+            .notes
             .iter()
-            .filter_map(|&i| notes.get(i).map(|n| n.path.clone()))
+            .chain(self.store.trash.iter())
+            .map(|n| n.path.clone())
             .collect();
         self.selected.retain(|p| keep.contains(p));
-        self.sel_anchor = self.sel_anchor.min(self.visible.len().saturating_sub(1));
     }
 
-    /// Selected notes in list order. Empty when the user has not selected any.
+    /// Selected notes that still exist. Visible ones come first, then the rest in library order.
     pub(super) fn selected_in_order(&self) -> Vec<PathBuf> {
         if self.selected.is_empty() {
             return Vec::new();
         }
-        let notes = if self.filter == Filter::Trash {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let listed = if self.filter == Filter::Trash {
             &self.store.trash
         } else {
             &self.store.notes
         };
-        let picked = &self.selected;
-        self.visible
-            .iter()
-            .filter_map(|&i| {
-                let p = &notes.get(i)?.path;
-                picked.contains(p).then(|| p.clone())
-            })
-            .collect()
+        for &i in &self.visible {
+            if let Some(n) = listed.get(i)
+                && self.selected.contains(&n.path)
+                && seen.insert(n.path.clone())
+            {
+                out.push(n.path.clone());
+            }
+        }
+        for n in self.store.notes.iter().chain(self.store.trash.iter()) {
+            if self.selected.contains(&n.path) && seen.insert(n.path.clone()) {
+                out.push(n.path.clone());
+            }
+        }
+        out
     }
 
     /// Selection when it is non-empty, otherwise the note under the cursor.
@@ -74,11 +78,12 @@ impl App {
         } else {
             &self.store.notes
         };
-        self.selected = self
+        let extra: Vec<PathBuf> = self
             .visible
             .iter()
             .filter_map(|&i| notes.get(i).map(|n| n.path.clone()))
             .collect();
+        self.selected.extend(extra);
     }
 
     pub(super) fn toggle_selected(&mut self, row: usize) {
@@ -133,10 +138,17 @@ impl App {
             .get(self.visible[row])
             .map(|n| n.path.clone())
             .unwrap_or_default();
+        let listed: HashSet<PathBuf> = self
+            .visible
+            .iter()
+            .filter_map(|&i| notes.get(i).map(|n| n.path.clone()))
+            .collect();
         if add {
             self.selected.extend(paths);
         } else {
-            self.selected = paths.into_iter().collect();
+            // Replace the range inside this list and keep selections from other lists.
+            self.selected.retain(|p| !listed.contains(p));
+            self.selected.extend(paths);
         }
         self.list_sel = row;
         self.focus = Pane::List;
@@ -156,25 +168,27 @@ impl App {
     }
 
     pub(super) fn confirm_delete_selected(&mut self) {
-        let paths = self.selected_in_order();
-        if paths.is_empty() {
-            return;
+        let mut trash = Vec::new();
+        let mut purge = Vec::new();
+        for path in self.paths_or_cursor() {
+            if self.store.notes.iter().any(|n| n.path == path) {
+                trash.push(path);
+            } else if self.store.trash.iter().any(|n| n.path == path) {
+                purge.push(path);
+            }
         }
-        self.overlay = if self.filter == Filter::Trash {
-            Overlay::Confirm(ConfirmAction::PurgeNotes(paths))
+        self.overlay = if !trash.is_empty() && !purge.is_empty() {
+            Overlay::Confirm(ConfirmAction::DeleteNotes { trash, purge })
+        } else if !trash.is_empty() {
+            Overlay::Confirm(ConfirmAction::TrashNotes(trash))
+        } else if !purge.is_empty() {
+            Overlay::Confirm(ConfirmAction::PurgeNotes(purge))
         } else {
-            Overlay::Confirm(ConfirmAction::TrashNotes(paths))
+            return;
         };
     }
 
     pub(super) fn duplicate_current(&mut self) {
-        if self.filter == Filter::Trash {
-            self.set_status(
-                StatusKind::Info,
-                "duplicate is not available in trash".into(),
-            );
-            return;
-        }
         self.duplicate_paths(self.paths_or_cursor());
     }
 
@@ -271,11 +285,34 @@ impl App {
                     continue;
                 }
             };
-            let Some(idx) = self.store.notes.iter().position(|n| n.path == path) else {
+            if let Some(idx) = self.store.notes.iter().position(|n| n.path == path) {
+                match self.store.duplicate(idx) {
+                    Ok(i) => {
+                        last = Some(self.store.notes[i].path.clone());
+                        ok += 1;
+                    }
+                    Err(e) => failed.push(format!("{}: {e}", file_name(&path))),
+                }
+                continue;
+            }
+            let Some(tidx) = self.store.trash.iter().position(|n| n.path == path) else {
                 failed.push(format!("{}: not in the library", file_name(&path)));
                 continue;
             };
-            match self.store.duplicate(idx) {
+            if !path.is_file() {
+                failed.push(format!("{}: file is missing", file_name(&path)));
+                continue;
+            }
+            let text = self.store.trash[tidx].text.clone();
+            let dir = match &self.filter {
+                Filter::Folder(d) => d.clone(),
+                _ => self
+                    .store
+                    .restored_dir(&path)
+                    .or_else(|| self.store.roots.first().map(|r| r.dir.clone()))
+                    .unwrap_or_default(),
+            };
+            match self.store.create(&dir, &text) {
                 Ok(i) => {
                     last = Some(self.store.notes[i].path.clone());
                     ok += 1;
@@ -296,14 +333,23 @@ impl App {
     }
 
     pub(super) fn export_paths(&mut self, paths: Vec<PathBuf>, dest: &Path) {
+        if self
+            .store
+            .roots
+            .iter()
+            .any(|r| crate::store::Store::encloses(&r.dir, dest))
+        {
+            self.set_status(
+                StatusKind::Failed,
+                "export folder is inside the library".into(),
+            );
+            return;
+        }
         let mut ok = 0usize;
         let mut failed = Vec::new();
         for path in &paths {
             match self.store.export_copy(path, dest) {
-                Ok(written) => {
-                    ok += 1;
-                    let _ = self.store.reload_path(&written);
-                }
+                Ok(_) => ok += 1,
                 Err(e) => failed.push(format!("{}: {e}", file_name(path))),
             }
         }
@@ -326,13 +372,20 @@ impl App {
                     continue;
                 }
             };
-            let Some(idx) = self.store.notes.iter().position(|n| n.path == path) else {
+            let moved = if let Some(idx) = self.store.notes.iter().position(|n| n.path == path) {
+                self.store.move_note(idx, dir).map(|()| idx)
+            } else if let Some(tidx) = self.store.trash.iter().position(|n| n.path == path) {
+                self.store.restore_into(tidx, dir)
+            } else {
                 failed.push(format!("{}: not in the library", file_name(&path)));
                 continue;
             };
-            match self.store.move_note(idx, dir) {
-                Ok(()) => {
+            match moved {
+                Ok(idx) => {
                     let new = self.store.notes[idx].path.clone();
+                    if self.selected.remove(&path) {
+                        self.selected.insert(new.clone());
+                    }
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.path == path) {
                         t.path = new;
                     }
@@ -363,7 +416,11 @@ impl App {
                 file_name(path)
             ));
         }
-        Ok(self.tabs[i].path.clone())
+        let updated = self.tabs[i].path.clone();
+        if updated.as_path() != path && self.selected.remove(path) {
+            self.selected.insert(updated.clone());
+        }
+        Ok(updated)
     }
 
     pub(super) fn batch_status(

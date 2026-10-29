@@ -57,51 +57,35 @@ impl App {
         }
     }
 
-    pub(super) fn trash_selected(&mut self) {
-        let Some(&idx) = self.visible.get(self.list_sel) else {
-            return;
-        };
-        if self.filter == Filter::Trash {
-            let path = self.store.trash[idx].path.clone();
-            self.overlay = Overlay::Confirm(ConfirmAction::Purge(path));
-            return;
-        }
-        let path = self.store.notes[idx].path.clone();
-        self.trash_path(path);
-    }
-
-    pub(super) fn trash_path(&mut self, mut path: PathBuf) {
-        if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
-            self.save_tab(i);
-            if self.tabs[i].dirty {
-                return; // the save failed (status already set); keep the text where it is
-            }
-            // Saving may have renamed the file after a title change.
-            path = self.tabs[i].path.clone();
-        }
-        let Some(idx) = self.store.notes.iter().position(|n| n.path == path) else {
-            return;
-        };
-        match self.store.trash(idx) {
-            Ok(()) => {
-                let trash_path = self.store.trash[0].path.clone();
-                if let Some(i) = self.tabs.iter().position(|t| t.path == path) {
-                    self.tabs[i].dirty = false;
-                    self.close_tab(i);
-                }
-                self.last_trash = Some((vec![trash_path], Instant::now()));
-                self.refresh();
-                self.set_status_ttl(
-                    StatusKind::Info,
-                    "moved to trash · u undo".into(),
-                    UNDO_TRASH_WINDOW,
-                );
-            }
-            Err(e) => self.fail("trash", e),
-        }
-    }
-
     pub(super) fn trash_paths(&mut self, paths: Vec<PathBuf>) {
+        self.delete_paths(paths, Vec::new());
+    }
+
+    pub(super) fn purge_paths(&mut self, paths: Vec<PathBuf>) {
+        self.delete_paths(Vec::new(), paths);
+    }
+
+    pub(super) fn delete_paths(&mut self, trash: Vec<PathBuf>, purge: Vec<PathBuf>) {
+        let (trashed, mut failed) = self.collect_trash(trash);
+        let (purged, purge_failed) = self.collect_purge(purge);
+        failed.extend(purge_failed);
+        self.refresh();
+        let ok = trashed + purged;
+        let summary = match (trashed, purged) {
+            (t, 0) => match t {
+                1 => "moved 1 note to trash".to_string(),
+                n => format!("moved {n} notes to trash"),
+            },
+            (0, p) => match p {
+                1 => "deleted 1 note permanently".to_string(),
+                n => format!("deleted {n} notes permanently"),
+            },
+            (t, p) => format!("moved {t} to trash and deleted {p} permanently"),
+        };
+        self.batch_status(summary, ok, &failed, trashed > 0);
+    }
+
+    fn collect_trash(&mut self, paths: Vec<PathBuf>) -> (usize, Vec<String>) {
         let mut trashed = Vec::new();
         let mut failed = Vec::new();
         for path in paths {
@@ -132,15 +116,10 @@ impl App {
         if ok > 0 {
             self.last_trash = Some((trashed, Instant::now()));
         }
-        self.refresh();
-        let summary = match ok {
-            1 => "moved 1 note to trash".to_string(),
-            n => format!("moved {n} notes to trash"),
-        };
-        self.batch_status(summary, ok, &failed, true);
+        (ok, failed)
     }
 
-    pub(super) fn purge_paths(&mut self, paths: Vec<PathBuf>) {
+    fn collect_purge(&mut self, paths: Vec<PathBuf>) -> (usize, Vec<String>) {
         let mut ok = 0usize;
         let mut failed = Vec::new();
         for path in paths {
@@ -159,12 +138,7 @@ impl App {
                 Err(e) => failed.push(format!("{}: {e}", file_name(&path))),
             }
         }
-        self.refresh();
-        let summary = match ok {
-            1 => "deleted 1 note permanently".to_string(),
-            n => format!("deleted {n} notes permanently"),
-        };
-        self.batch_status(summary, ok, &failed, false);
+        (ok, failed)
     }
 
     pub(super) fn undo_trash(&mut self) {

@@ -4,12 +4,6 @@ use super::*;
 
 impl App {
     pub(super) fn open_picker(&mut self) {
-        if self.filter == Filter::Trash {
-            if !self.selected.is_empty() {
-                self.set_status(StatusKind::Info, "move is not available in trash".into());
-            }
-            return;
-        }
         let paths = self.paths_or_cursor();
         if paths.is_empty() {
             return;

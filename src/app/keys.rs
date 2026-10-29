@@ -358,6 +358,10 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match (k.code, ctrl) {
             (KeyCode::Esc, _) => {
+                if !self.selected.is_empty() {
+                    self.clear_selection();
+                    return;
+                }
                 self.query = single_line("");
                 self.search_active = false;
                 self.on_query_changed();
@@ -392,7 +396,6 @@ impl App {
             if extend {
                 self.extend_list(delta);
             } else {
-                self.clear_selection();
                 self.move_list(delta);
                 self.sel_anchor = self.list_sel;
             }
@@ -400,13 +403,11 @@ impl App {
         }
         match k.code {
             KeyCode::Char('g') if g => {
-                self.clear_selection();
                 self.select_list(0);
                 self.sel_anchor = self.list_sel;
             }
             KeyCode::Char('g') => self.pending_g = true,
             KeyCode::Char('G') => {
-                self.clear_selection();
                 self.select_list(usize::MAX);
                 self.sel_anchor = self.list_sel;
             }
@@ -420,8 +421,7 @@ impl App {
             KeyCode::Char('h') | KeyCode::Left => self.focus = Pane::Tree,
             KeyCode::Char('/') => self.search_active = true,
             KeyCode::Esc => self.clear_selection(),
-            KeyCode::Char('d') if !self.selected.is_empty() => self.confirm_delete_selected(),
-            KeyCode::Char('d') => self.trash_selected(),
+            KeyCode::Char('d') => self.confirm_delete_selected(),
             KeyCode::Char('u') => self.undo_trash(),
             KeyCode::Char('r') => self.restore_selected(),
             KeyCode::Char('m') => self.open_picker(),

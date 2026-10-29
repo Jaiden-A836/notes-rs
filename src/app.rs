@@ -96,6 +96,11 @@ pub enum ConfirmAction {
     TrashNotes(Vec<PathBuf>),
     /// Permanently delete these trashed notes after one confirmation.
     PurgeNotes(Vec<PathBuf>),
+    /// Trash live notes and permanently delete trashed ones, after one confirmation.
+    DeleteNotes {
+        trash: Vec<PathBuf>,
+        purge: Vec<PathBuf>,
+    },
     DeleteFolder(PathBuf),
     RemoveRoot(usize),
 }

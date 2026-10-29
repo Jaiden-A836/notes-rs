@@ -144,6 +144,8 @@ fn trash_after_title_change_uses_the_renamed_path() {
     type_str(app, "Groceries");
     app.focus = Pane::List;
     app.on_key(key(KeyCode::Char('d')));
+    assert_eq!(app.store.notes.len(), 1);
+    app.on_key(key(KeyCode::Char('y')));
     assert!(app.store.notes.is_empty());
     assert_eq!(app.store.trash.len(), 1);
     assert!(f.dir.join(".Trash/groceries.md").exists());
@@ -597,6 +599,8 @@ fn shift_arrow_and_select_all_and_escape() {
     app.on_key(key(KeyCode::Char('J')));
     assert_eq!(app.selected.len(), 3);
     app.on_key(key(KeyCode::Down));
+    assert_eq!(app.selected.len(), 3);
+    app.on_key(key(KeyCode::Esc));
     assert!(app.selected.is_empty());
     app.on_key(ctrl('a'));
     assert_eq!(app.selected.len(), app.visible.len());
@@ -606,7 +610,7 @@ fn shift_arrow_and_select_all_and_escape() {
 }
 
 #[test]
-fn search_and_folder_filter_keep_only_visible_selections() {
+fn selection_survives_search_and_folder_changes() {
     let mut f = fixture(&[("a.md", "# Alpha\n"), ("b.md", "# Beta\n")]);
     fs::create_dir(f.dir.join("work")).unwrap();
     fs::write(f.dir.join("work/a.md"), "# Alpha\n").unwrap();
@@ -615,26 +619,21 @@ fn search_and_folder_filter_keep_only_visible_selections() {
     let app = &mut f.app;
     app.focus = Pane::List;
     app.on_key(ctrl('a'));
-    assert!(app.selected.len() >= 2);
+    let all = app.selected.len();
+    assert!(all >= 3);
     app.on_key(key(KeyCode::Char('/')));
     type_str(app, "Alpha");
-    assert!(app.selected.iter().all(|p| {
-        app.store
-            .notes
-            .iter()
-            .find(|n| n.path == *p)
-            .is_some_and(|n| n.title == "Alpha")
-    }));
-    assert!(!app.selected.is_empty());
+    assert_eq!(app.selected.len(), all);
+    assert!(app.search_active);
     app.on_key(key(KeyCode::Esc));
+    assert!(app.selected.is_empty());
+    assert!(app.search_active);
+    app.on_key(key(KeyCode::Esc));
+    assert!(!app.search_active);
     app.on_key(ctrl('a'));
     app.set_filter(Filter::Folder(f.dir.join("work")));
-    assert!(
-        app.selected
-            .iter()
-            .all(|p| p.starts_with(f.dir.join("work")))
-    );
-    assert_eq!(app.selected.len(), 1);
+    assert_eq!(app.visible.len(), 1);
+    assert_eq!(app.selected.len(), all);
 }
 
 #[test]
@@ -732,7 +731,8 @@ fn batch_duplicate_and_export_keep_originals() {
     assert!(copies.iter().any(|t| t.contains("Plan")));
     assert!(copies.iter().any(|t| t.contains("Other")));
     assert_eq!(app.focus, Pane::Editor);
-    let dest = f.dir.join("out");
+    let before = app.store.notes.len();
+    let inside = f.dir.join("out");
     let paths: Vec<_> = app
         .store
         .notes
@@ -740,14 +740,65 @@ fn batch_duplicate_and_export_keep_originals() {
         .take(2)
         .map(|n| n.path.clone())
         .collect();
+    app.export_paths(paths.clone(), &inside);
+    assert_eq!(app.store.notes.len(), before);
+    assert!(!inside.exists());
+    assert!(app.status_text().unwrap().1.contains("library"));
+    let dest = std::env::temp_dir().join(format!(
+        "notes-rs-export-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     app.export_paths(paths.clone(), &dest);
-    assert!(dest.read_dir().unwrap().count() >= 2);
+    assert_eq!(dest.read_dir().unwrap().count(), 2);
+    assert_eq!(app.store.notes.len(), before);
     for p in &paths {
         assert!(p.exists());
     }
     fs::remove_file(&paths[0]).unwrap();
     app.export_paths(paths, &dest);
     assert!(app.status_text().unwrap().1.contains("failed"));
+    fs::remove_dir_all(&dest).unwrap();
+}
+
+#[test]
+fn trash_notes_can_be_moved_and_duplicated() {
+    let mut f = fixture(&[("a.md", "# Plan\n\nbody\n"), ("b.md", "# Other\n")]);
+    let app = &mut f.app;
+    let a = note_path(app, "a.md");
+    let idx = app.store.notes.iter().position(|n| n.path == a).unwrap();
+    app.store.trash(idx).unwrap();
+    app.refresh();
+    app.set_filter(Filter::Trash);
+    app.focus = Pane::List;
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(app.store.trash.len(), 1);
+    assert!(
+        app.store
+            .notes
+            .iter()
+            .any(|n| n.text.contains("Plan") && n.path.parent() == Some(f.dir.as_path()))
+    );
+    let work = f.dir.join("work");
+    app.store.create_folder(&f.dir, "work").unwrap();
+    app.focus = Pane::List;
+    app.on_key(key(KeyCode::Char('m')));
+    let i = app.picker_rows.iter().position(|p| p == &work).unwrap();
+    app.picker_sel = i;
+    let Overlay::Picker(notes) = app.overlay.clone() else {
+        panic!("picker");
+    };
+    app.submit_picker(notes);
+    assert!(app.store.trash.is_empty());
+    assert!(
+        app.store
+            .notes
+            .iter()
+            .any(|n| n.path.starts_with(&work) && n.text.contains("Plan"))
+    );
 }
 
 #[test]

@@ -354,15 +354,13 @@ fn draw_batch_bar(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
         .fg(err())
         .add_modifier(Modifier::BOLD);
     let quiet = Style::new().bg(surface_raised()).fg(muted());
-    let trash = app.filter == Filter::Trash;
-    let mut actions: Vec<(&str, BatchOp, Style)> = Vec::new();
-    if !trash {
-        actions.push(("Move", BatchOp::Move, accent_s));
-        actions.push(("Duplicate", BatchOp::Duplicate, accent_s));
-    }
-    actions.push(("Export", BatchOp::Export, accent_s));
-    actions.push(("Delete", BatchOp::Delete, danger));
-    actions.push(("Clear", BatchOp::Clear, quiet));
+    let mut actions = vec![
+        ("Move", BatchOp::Move, accent_s),
+        ("Duplicate", BatchOp::Duplicate, accent_s),
+        ("Export", BatchOp::Export, accent_s),
+        ("Delete", BatchOp::Delete, danger),
+        ("Clear", BatchOp::Clear, quiet),
+    ];
     let width = area.width as usize;
     let full: usize = count.chars().count()
         + 2

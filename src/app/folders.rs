@@ -87,6 +87,7 @@ impl App {
             ConfirmAction::Purge(p) => self.purge(p),
             ConfirmAction::TrashNotes(paths) => self.trash_paths(paths),
             ConfirmAction::PurgeNotes(paths) => self.purge_paths(paths),
+            ConfirmAction::DeleteNotes { trash, purge } => self.delete_paths(trash, purge),
             ConfirmAction::DeleteFolder(dir) => {
                 for i in 0..self.tabs.len() {
                     if self.tabs[i].path.starts_with(&dir) {

@@ -21,6 +21,13 @@ pub(super) fn draw_confirm(
             p.len(),
             if p.len() == 1 { "note" } else { "notes" }
         ),
+        ConfirmAction::DeleteNotes { trash, purge } => format!(
+            "move {} {} to trash and delete {} {} permanently?",
+            trash.len(),
+            if trash.len() == 1 { "note" } else { "notes" },
+            purge.len(),
+            if purge.len() == 1 { "note" } else { "notes" }
+        ),
         ConfirmAction::DeleteFolder(d) => format!(
             "delete folder \"{}\" and move its notes to trash?",
             d.file_name()

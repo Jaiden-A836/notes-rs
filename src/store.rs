@@ -450,29 +450,45 @@ impl Store {
         }
     }
 
-    pub fn restore(&mut self, tidx: usize) -> Result<()> {
-        let mut note = self.trash.remove(tidx);
-        let root = self.roots[note.root].dir.clone();
-        let rel_parent = note
-            .path
+    /// Folder a trashed note returns to: its path relative to `.Trash`, under the same root.
+    pub fn restored_dir(&self, trash_path: &Path) -> Option<PathBuf> {
+        let note = self.trash.iter().find(|n| n.path == trash_path)?;
+        let root = self.roots.get(note.root)?.dir.clone();
+        let rel = trash_path
             .parent()
             .and_then(|p| p.strip_prefix(root.join(TRASH_DIR)).ok())
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let dir = root.join(rel_parent);
-        let result = fs::create_dir_all(&dir)
+        Some(root.join(rel))
+    }
+
+    pub fn restore(&mut self, tidx: usize) -> Result<()> {
+        let dir = self
+            .trash
+            .get(tidx)
+            .and_then(|n| self.restored_dir(&n.path))
+            .context("note is not in trash")?;
+        self.restore_into(tidx, &dir).map(|_| ())
+    }
+
+    /// Move a trashed note into `dir` (any folder inside a root). The trash file is removed.
+    pub fn restore_into(&mut self, tidx: usize, dir: &Path) -> Result<usize> {
+        let root = self.root_of(dir).context("folder is not inside a root")?;
+        let mut note = self.trash.remove(tidx);
+        let result = fs::create_dir_all(dir)
             .map_err(anyhow::Error::from)
             .and_then(|()| {
-                let target = free_path(&dir, &stem_of(&note.path), None);
+                let target = free_path(dir, &stem_of(&note.path), None);
                 fs::rename(&note.path, &target)?;
                 Ok(target)
             });
         match result {
             Ok(target) => {
                 note.path = target;
+                note.root = root;
                 self.notes.insert(0, note);
-                self.track_dirs(&dir);
-                Ok(())
+                self.track_dirs(dir);
+                Ok(0)
             }
             Err(e) => {
                 self.trash.insert(tidx, note);
@@ -525,6 +541,39 @@ impl Store {
         let target = free_path(dest, &stem_of(path), None);
         write_atomic(&target, &note.text)?;
         Ok(target)
+    }
+
+    /// `path` is `root` or a location inside it, including a folder that does not exist yet.
+    /// `root/../outside` is outside.
+    pub fn encloses(root: &Path, path: &Path) -> bool {
+        let Ok(root) = root.canonicalize() else {
+            return false;
+        };
+        let mut base = path.to_path_buf();
+        let mut suffix = Vec::new();
+        loop {
+            if base.exists() {
+                break;
+            }
+            let Some(name) = base.file_name().map(|n| n.to_os_string()) else {
+                return false;
+            };
+            suffix.push(name);
+            if !base.pop() {
+                return false;
+            }
+        }
+        let Ok(mut resolved) = base.canonicalize() else {
+            return false;
+        };
+        for name in suffix.iter().rev() {
+            if name == ".." {
+                resolved.pop();
+            } else if name != "." {
+                resolved.push(name);
+            }
+        }
+        resolved.starts_with(&root)
     }
 
     /// Move note `idx` into folder `dir` (a root or one of `folders`).
@@ -992,6 +1041,8 @@ mod tests {
         assert_eq!(store.notes.len(), 2);
         fs::remove_file(&paths[0]).unwrap();
         assert!(store.export_copy(&paths[0], &dest).is_err());
+        assert!(Store::encloses(&dir, &dir.join("out")));
+        assert!(!Store::encloses(&dir, &dir.join("..")));
         fs::remove_dir_all(&dir).unwrap();
     }
 
