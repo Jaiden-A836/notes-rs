@@ -453,11 +453,21 @@ impl App {
 
     pub fn run(&mut self, term: &mut DefaultTerminal) -> Result<()> {
         self.restore_session();
+        let mut dirty = true;
         while !self.quit {
-            term.draw(|f| self.hits = ui::draw(f, self))?;
-            self.apply_cursor_shape();
-            if event::poll(Duration::from_millis(100))? {
-                self.handle(event::read()?);
+            if dirty {
+                term.draw(|f| self.hits = ui::draw(f, self))?;
+                self.apply_cursor_shape();
+                dirty = false;
+            }
+            if event::poll(self.wake_delay())? {
+                loop {
+                    self.handle(event::read()?);
+                    if self.quit || !event::poll(Duration::ZERO)? {
+                        break;
+                    }
+                }
+                dirty = true;
             }
             let mut changed: HashSet<PathBuf> = HashSet::new();
             while let Ok(p) = self.watch_rx.try_recv() {
@@ -465,17 +475,18 @@ impl App {
             }
             if !changed.is_empty() {
                 self.on_external_batch(changed.into_iter().collect());
+                dirty = true;
             }
+            let autosave = Duration::from_millis(self.cfg.editor.autosave_ms);
             for i in 0..self.tabs.len() {
-                if self.tabs[i].dirty
-                    && self.tabs[i].last_edit.elapsed()
-                        >= Duration::from_millis(self.cfg.editor.autosave_ms)
-                {
+                if self.tabs[i].dirty && self.tabs[i].last_edit.elapsed() >= autosave {
                     self.save_tab(i);
+                    dirty = true;
                 }
             }
             if self.status.as_ref().is_some_and(|s| s.at.elapsed() > s.ttl) {
                 self.status = None;
+                dirty = true;
             }
         }
         self.save_all_tabs();
@@ -515,6 +526,21 @@ impl App {
             list.len(),
             list.join("\n  ")
         )
+    }
+
+    /// How long to wait for input. Idle frames are not redrawn.
+    fn wake_delay(&self) -> Duration {
+        let mut wait = Duration::from_millis(250);
+        if let Some(status) = &self.status {
+            wait = wait.min(status.ttl.saturating_sub(status.at.elapsed()));
+        }
+        let autosave = Duration::from_millis(self.cfg.editor.autosave_ms);
+        for tab in &self.tabs {
+            if tab.dirty {
+                wait = wait.min(autosave.saturating_sub(tab.last_edit.elapsed()));
+            }
+        }
+        wait
     }
 
     /// Terminal cursor shape for the current state: `None` = the editor paints its own.
@@ -709,9 +735,9 @@ impl App {
                 SortMode::Modified => {}
                 SortMode::Title => visible.sort_by(|&a, &b| {
                     notes[a]
-                        .title
+                        .file_title()
                         .to_lowercase()
-                        .cmp(&notes[b].title.to_lowercase())
+                        .cmp(&notes[b].file_title().to_lowercase())
                         .then_with(|| notes[b].modified.cmp(&notes[a].modified))
                 }),
                 SortMode::Created => visible.sort_by(|&a, &b| {

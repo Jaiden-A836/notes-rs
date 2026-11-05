@@ -358,11 +358,12 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         } else {
             row_bg
         });
+        let name = note.file_title();
         let date = date_of(note, app.sort, dates);
         if compact {
             // ` title ……… date`
             let date_w = date.chars().count();
-            let title = truncate(&note.title, w.saturating_sub(date_w + 2));
+            let title = truncate(&name, w.saturating_sub(date_w + 2));
             let pad = w.saturating_sub(title.chars().count() + date_w + 1);
             lines.push(Line::from(vec![
                 Span::styled(mark, mark_style),
@@ -370,7 +371,7 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
                 Span::styled(format!("{date} "), date_style(row_bg)),
             ]));
         } else {
-            let title = truncate(&note.title, w);
+            let title = truncate(&name, w);
             let pad = w.saturating_sub(title.chars().count());
             lines.push(Line::from(vec![
                 Span::styled(mark, mark_style),

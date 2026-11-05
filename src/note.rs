@@ -41,6 +41,21 @@ impl Note {
         }
     }
 
+    /// Name shown in the sidebar and tabs: the file stem, not the first heading.
+    pub fn file_title(&self) -> std::borrow::Cow<'_, str> {
+        match self.path.file_stem() {
+            Some(stem) => {
+                let name = stem.to_string_lossy();
+                if name.is_empty() {
+                    std::borrow::Cow::Owned(self.title.clone())
+                } else {
+                    name
+                }
+            }
+            None => std::borrow::Cow::Owned(self.title.clone()),
+        }
+    }
+
     /// First non-empty line after the title, with leading markdown markers stripped.
     pub fn preview(&self) -> String {
         // Skip the title line (the first line with content after `#`s are stripped);
@@ -304,6 +319,19 @@ mod tests {
         assert_eq!(with_title("# ", "Homework"), "# Homework\n");
         assert_eq!(with_title("# \n\n", "Homework"), "# Homework\n\n");
         assert_eq!(with_title("# Kept\n", "Other"), "# Kept\n");
+    }
+
+    #[test]
+    fn file_title_uses_the_stem() {
+        let note = Note::from_text(
+            0,
+            PathBuf::from("/vault/sprint-plan.md"),
+            "# Weekly plan\nbody\n".into(),
+            SystemTime::UNIX_EPOCH,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert_eq!(note.title, "Weekly plan");
+        assert_eq!(note.file_title(), "sprint-plan");
     }
 
     #[test]

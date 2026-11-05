@@ -461,7 +461,10 @@ impl App {
         let titles: Vec<String> = self
             .paths_or_cursor()
             .iter()
-            .filter_map(|p| self.note_by_path(p).map(|(n, _)| n.title.clone()))
+            .filter_map(|p| {
+                self.note_by_path(p)
+                    .map(|(n, _)| n.file_title().into_owned())
+            })
             .collect();
         if titles.is_empty() {
             return;
@@ -490,9 +493,29 @@ impl App {
 
     fn select_all_action(&mut self) {
         if self.focus == Pane::Editor {
+            self.select_editor_all();
             return;
         }
         self.select_all_visible();
+    }
+
+    /// Select every character of the open note. Emacs keeps `ctrl+a` as line start.
+    fn select_editor_all(&mut self) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let last_row = tab.editor.lines.len().saturating_sub(1);
+        let last_col = tab
+            .editor
+            .lines
+            .len_col(last_row)
+            .unwrap_or(0)
+            .saturating_sub(1);
+        tab.editor.selection = Some(edtui::Selection::new(
+            Index2::new(0, 0),
+            Index2::new(last_row, last_col),
+        ));
+        tab.editor.cursor = Index2::new(last_row, last_col);
     }
 
     fn copy_current_path(&mut self) {

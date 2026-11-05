@@ -33,7 +33,7 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
     for (i, tab) in app.tabs.iter().enumerate() {
         let title = app
             .tab_note(i)
-            .map(|n| n.title.clone())
+            .map(|n| n.file_title().into_owned())
             .unwrap_or_else(|| "?".into());
         let active = i == app.active;
         let mut style = if active {

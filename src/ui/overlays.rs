@@ -144,7 +144,7 @@ pub(super) fn draw_picker(
 ) {
     let title = if notes.len() == 1 {
         app.note_by_path(&notes[0])
-            .map(|(n, _)| format!(" move \"{}\" to ", truncate(&n.title, 40)))
+            .map(|(n, _)| format!(" move \"{}\" to ", truncate(&n.file_title(), 40)))
             .unwrap_or_else(|| " move note to ".to_string())
     } else {
         format!(" move {} notes to ", notes.len())
@@ -209,7 +209,7 @@ pub(super) fn draw_backlinks(
 ) {
     let title = app
         .note_by_path(path)
-        .map(|(n, _)| n.title.clone())
+        .map(|(n, _)| n.file_title().into_owned())
         .unwrap_or_else(|| {
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -235,7 +235,7 @@ pub(super) fn draw_backlinks(
     for (i, p) in app.backlink_rows.iter().enumerate().skip(offset).take(cap) {
         let note_title = app
             .note_by_path(p)
-            .map(|(n, _)| n.title.clone())
+            .map(|(n, _)| n.file_title().into_owned())
             .unwrap_or_default();
         let folder = p
             .parent()

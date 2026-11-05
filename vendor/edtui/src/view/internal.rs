@@ -194,6 +194,12 @@ pub(crate) fn line_into_spans_with_selections<'a>(
 
     let mut current_span = String::new();
     let mut current_style = *base_style;
+    // Highlights for this row only. Scanning the whole buffer per character makes
+    // every frame walk every range in the note.
+    let row_highlights: Vec<&Highlight> = highlights
+        .iter()
+        .filter(|h| h.contains_row(row_index))
+        .collect();
 
     for (i, &ch) in line.iter().skip(col_skips).enumerate() {
         let position = Index2::new(row_index, col_skips + i);
@@ -205,7 +211,7 @@ pub(crate) fn line_into_spans_with_selections<'a>(
             .any(|s| s.contains(&position))
         {
             *selection_style
-        } else if let Some(h) = highlights.iter().find(|h| h.contains(&position)) {
+        } else if let Some(h) = row_highlights.iter().find(|h| h.contains(&position)) {
             h.style
         } else {
             *base_style

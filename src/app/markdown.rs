@@ -289,6 +289,14 @@ fn inline(line: &[char], from: usize, s: &mut Sink, sc: &Scheme) {
     }
 }
 
+fn line_starts_with(line: &[char], prefix: &str) -> bool {
+    line.iter()
+        .skip_while(|c| c.is_whitespace())
+        .copied()
+        .take(prefix.chars().count())
+        .eq(prefix.chars())
+}
+
 /// Compute highlights for the whole buffer.
 pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
     let dim_s = sc.dim;
@@ -301,8 +309,7 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
             continue;
         }
         let mut s = Sink { row, out: &mut out };
-        let trimmed: String = line.iter().collect::<String>().trim_start().to_string();
-        if trimmed.starts_with("```") {
+        if line_starts_with(line, "```") {
             s.push(0, n - 1, dim_s);
             in_fence = !in_fence;
             continue;

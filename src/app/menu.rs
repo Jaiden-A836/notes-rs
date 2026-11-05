@@ -338,6 +338,15 @@ impl App {
             A::Cut | A::Copy | A::Paste => {
                 self.focus = Pane::Editor;
                 let keys = self.keys;
+                let whole = self.tabs.get(self.active).and_then(|tab| {
+                    (matches!(action, A::Copy) && tab.editor.selection.is_none())
+                        .then(|| tab.editor.lines.to_string())
+                });
+                if let Some(text) = whole {
+                    self.copy_to_clipboard(&text);
+                    self.set_status(StatusKind::Info, "note copied".into());
+                    return;
+                }
                 let Some(tab) = self.tabs.get_mut(self.active) else {
                     return;
                 };

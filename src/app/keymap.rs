@@ -132,7 +132,13 @@ pub const BINDINGS: &[Binding] = &[
         "settings",
     ),
     bind(Global, Action::Help, "help", "F1", "help"),
-    bind(Global, Action::Copy, "copy", "ctrl+c", "copy"),
+    bind(
+        Global,
+        Action::Copy,
+        "copy",
+        "ctrl+c",
+        "copy selection, or the whole note",
+    ),
     bind(Global, Action::Cut, "cut", "ctrl+x", "cut"),
     bind(Global, Action::Paste, "paste", "ctrl+v", "paste"),
     bind(
@@ -172,6 +178,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(Tree, "space", "fold"),
     doc(Tree, "N / R / D", "new / rename / delete folder"),
     doc(Tree, "h / l", "list ← · filter → list"),
+    doc(Editor, "ctrl+c", "copy the whole note, or the selection"),
     doc(Editor, "esc", "back to list"),
     doc(Editor, "#… tab", "complete tag"),
     doc(Editor, "[[… tab", "complete link"),

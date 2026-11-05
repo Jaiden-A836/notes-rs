@@ -460,7 +460,7 @@ impl App {
         }
         let label = self
             .note_by_path(&sources[0])
-            .map(|(n, _)| n.title.clone())
+            .map(|(n, _)| n.file_title().into_owned())
             .unwrap_or_else(|| file_name(&sources[0]));
         self.drag = Some(Drag {
             sources,
@@ -475,7 +475,7 @@ impl App {
     pub(super) fn begin_drag_for_test(&mut self, src: PathBuf) {
         let label = self
             .note_by_path(&src)
-            .map(|(n, _)| n.title.clone())
+            .map(|(n, _)| n.file_title().into_owned())
             .unwrap_or_else(|| file_name(&src));
         self.drag = Some(Drag {
             sources: vec![src],

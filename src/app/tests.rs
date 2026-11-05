@@ -114,6 +114,16 @@ fn enter_pins_the_preview_tab() {
 }
 
 #[test]
+fn ctrl_c_in_the_editor_copies_the_whole_note() {
+    let mut f = fixture(&[("sprint-plan.md", "# Weekly plan\nbody line\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "sprint-plan.md");
+    app.on_key(ctrl('c'));
+    assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
+    assert!(app.tabs[app.active].editor.selection.is_none());
+}
+
+#[test]
 fn selecting_another_note_replaces_the_preview_tab() {
     let mut f = fixture(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
     let app = &mut f.app;
