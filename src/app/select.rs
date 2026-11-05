@@ -95,6 +95,7 @@ impl App {
         }
         self.sel_anchor = row;
         self.list_sel = row;
+        self.list_pinned = true;
         self.focus = Pane::List;
         self.show_note(path, false);
     }
@@ -151,6 +152,7 @@ impl App {
             self.selected.extend(paths);
         }
         self.list_sel = row;
+        self.list_pinned = true;
         self.focus = Pane::List;
         if !cursor.is_empty() {
             self.show_note(cursor, false);

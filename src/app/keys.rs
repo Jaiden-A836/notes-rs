@@ -395,6 +395,8 @@ impl App {
 
     pub(super) fn on_query_changed(&mut self) {
         self.list_sel = 0;
+        self.list_offset = 0;
+        self.list_pinned = true;
         self.refresh();
         self.list_sel = 0;
         self.sel_anchor = 0;

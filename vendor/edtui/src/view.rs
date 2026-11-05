@@ -264,8 +264,20 @@ impl Widget for EditorView<'_, '_> {
         // Update the view offset. Requires the screen size and the position
         // of the cursor. Updates the view offset only if the cursor is out
         // side of the view port. The state is stored in the `ViewOffset`.
+        let raw_cursor = (self.state.cursor.row, self.state.cursor.col);
         let view_state = &mut self.state.view;
-        let (offset_x, offset_y) = if wrap_lines {
+        if view_state.detach_scroll && view_state.detach_cursor != Some(raw_cursor) {
+            view_state.detach_scroll = false;
+            view_state.detach_cursor = None;
+        }
+        let (offset_x, offset_y) = if view_state.detach_scroll {
+            let max_y = lines.len().saturating_sub(1);
+            view_state.viewport.y = view_state.viewport.y.min(max_y);
+            if wrap_lines {
+                view_state.viewport.x = 0;
+            }
+            (view_state.viewport.x, view_state.viewport.y)
+        } else if wrap_lines {
             (
                 0,
                 view_state.update_viewport_vertical_wrap(width, height, cursor.row, lines),
@@ -385,18 +397,27 @@ impl Widget for EditorView<'_, '_> {
             };
         }
 
-        // Compute the final cursor position.
-        let final_cursor_position = cursor_position.unwrap_or(Position::new(
-            content_main.left(),
-            content_main.top() + self.state.cursor.row as u16,
-        ));
+        // Compute the final cursor position. A wheel-scrolled cursor may sit outside the
+        // viewport; leave it undrawn until a cursor move brings it back.
+        let final_cursor_position = cursor_position.or_else(|| {
+            if self.state.view.detach_scroll {
+                None
+            } else {
+                Some(Position::new(
+                    content_main.left(),
+                    content_main.top() + self.state.cursor.row as u16,
+                ))
+            }
+        });
 
         // Store the cursor screen position for external access.
-        self.state.view.cursor_screen_position = Some(final_cursor_position);
+        self.state.view.cursor_screen_position = final_cursor_position;
 
         // Render the cursor on top.
-        if let Some(cell) = buf.cell_mut(final_cursor_position) {
-            cell.set_style(self.theme.cursor_style);
+        if let Some(pos) = final_cursor_position {
+            if let Some(cell) = buf.cell_mut(pos) {
+                cell.set_style(self.theme.cursor_style);
+            }
         }
 
         // Save the total number of lines that are currently displayed on the viewport.

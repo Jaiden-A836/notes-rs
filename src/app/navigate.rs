@@ -50,6 +50,7 @@ impl App {
         }
         let i = i.min(self.visible.len() - 1);
         self.list_sel = i;
+        self.list_pinned = true;
         let path = self.active_notes()[self.visible[i]].path.clone();
         self.show_note(path, false);
     }
@@ -57,6 +58,24 @@ impl App {
     pub(super) fn move_list(&mut self, delta: isize) {
         let i = (self.list_sel as isize + delta).max(0) as usize;
         self.select_list(i);
+    }
+
+    /// Move the notes list without changing which note is open.
+    pub(super) fn scroll_list(&mut self, delta: isize) {
+        if self.visible.is_empty() || delta == 0 {
+            return;
+        }
+        self.list_pinned = false;
+        self.list_offset = (self.list_offset as isize + delta).max(0) as usize;
+    }
+
+    /// Move the folder tree without changing the highlighted row.
+    pub(super) fn scroll_tree(&mut self, delta: isize) {
+        if self.tree_rows.is_empty() || delta == 0 {
+            return;
+        }
+        self.tree_pinned = false;
+        self.tree_offset = (self.tree_offset as isize + delta).max(0) as usize;
     }
 
     pub(super) fn move_tree(&mut self, delta: isize) {
@@ -77,6 +96,7 @@ impl App {
             i = j;
         }
         self.tree_sel = i as usize;
+        self.tree_pinned = true;
     }
 
     pub(super) fn set_filter(&mut self, f: Filter) {
@@ -98,6 +118,7 @@ impl App {
             return;
         };
         self.tree_sel = i;
+        self.tree_pinned = true;
         self.set_filter(f);
         if focus_list {
             self.focus = Pane::List;
@@ -217,6 +238,7 @@ impl App {
             .position(|r| r.filter().as_ref() == Some(&self.filter))
         {
             self.tree_sel = i;
+            self.tree_pinned = true;
         }
         self.set_status(StatusKind::Info, format!("showing #{tag}"));
     }

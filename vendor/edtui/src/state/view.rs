@@ -1,9 +1,4 @@
-use crate::{
-    helper::char_width,
-    view::line_wrapper::LineWrapper,
-    view::LineNumbers,
-    Lines,
-};
+use crate::{helper::char_width, view::line_wrapper::LineWrapper, view::LineNumbers, Lines};
 use ratatui_core::layout::{Position, Rect};
 
 /// Represents the (x, y) offset of the editor's viewport.
@@ -30,6 +25,10 @@ pub(crate) struct ViewState {
     pub(crate) cursor_screen_position: Option<Position>,
     /// Whether the editor is in single-line mode (blocks newline insertion).
     pub(crate) single_line: bool,
+    /// Wheel scrolling moved the viewport away from the cursor. Stays set until the cursor moves.
+    pub(crate) detach_scroll: bool,
+    /// Cursor position captured when wheel scrolling started.
+    pub(crate) detach_cursor: Option<(usize, usize)>,
 }
 
 impl Default for ViewState {
@@ -43,6 +42,8 @@ impl Default for ViewState {
             line_numbers: LineNumbers::None,
             cursor_screen_position: None,
             single_line: false,
+            detach_scroll: false,
+            detach_cursor: None,
         }
     }
 }

@@ -97,9 +97,9 @@ impl App {
                     -1
                 };
                 if self.hits.list.contains(pos) {
-                    self.move_list(dir * WHEEL_STEP as isize);
+                    self.scroll_list(dir * WHEEL_STEP as isize);
                 } else if self.hits.tree.contains(pos) {
-                    self.move_tree(dir * WHEEL_STEP as isize);
+                    self.scroll_tree(dir * WHEEL_STEP as isize);
                 } else if in_editor {
                     if preview {
                         self.scroll_preview(dir as i32 * WHEEL_STEP as i32);
@@ -372,6 +372,7 @@ impl App {
             .position(|r| r.filter().as_ref() == Some(&self.filter))
         {
             self.tree_sel = i;
+            self.tree_pinned = true;
         }
     }
     pub(super) fn tree_click(&mut self, pos: Position) {
@@ -394,6 +395,7 @@ impl App {
         self.search_active = false;
         if glyph == Some(pos.x) {
             self.tree_sel = i;
+            self.tree_pinned = true;
             self.toggle_collapse(i);
         } else {
             self.apply_tree(i, false);

@@ -89,37 +89,21 @@ impl MouseEventHandler {
     }
 
     fn handle_scroll_up(state: &mut EditorState) {
-        state.view.viewport.y = state.view.viewport.y.saturating_sub(SCROLL_LINES);
-        Self::clamp_cursor_to_viewport(state);
+        Self::scroll_viewport(state, -(SCROLL_LINES as isize));
     }
 
     fn handle_scroll_down(state: &mut EditorState) {
-        let last_visible_row = state.view.viewport.y + state.view.num_rows.saturating_sub(1);
-        if last_visible_row >= state.lines.last_row_index() {
-            return;
-        }
-        let max_viewport_y = state.lines.len().saturating_sub(1);
-        state.view.viewport.y = (state.view.viewport.y + SCROLL_LINES).min(max_viewport_y);
-        Self::clamp_cursor_to_viewport(state);
+        Self::scroll_viewport(state, SCROLL_LINES as isize);
     }
 
-    fn clamp_cursor_to_viewport(state: &mut EditorState) {
-        let viewport_y = state.view.viewport.y;
-        let viewport_height = state.view.num_rows;
-
-        if viewport_height == 0 {
-            return;
-        }
-
-        let viewport_bottom = viewport_y + viewport_height.saturating_sub(1);
-
-        if state.cursor.row < viewport_y {
-            state.cursor.row = viewport_y;
-            state.clamp_column();
-        } else if state.cursor.row > viewport_bottom {
-            state.cursor.row = viewport_bottom.min(state.lines.last_row_index());
-            state.clamp_column();
-        }
+    /// Move the viewport and leave the cursor where it is, including off-screen.
+    fn scroll_viewport(state: &mut EditorState, delta: isize) {
+        let window = state.view.num_rows.max(1);
+        let max_y = state.lines.len().saturating_sub(window);
+        let next = state.view.viewport.y as isize + delta;
+        state.view.viewport.y = next.clamp(0, max_y as isize) as usize;
+        state.view.detach_scroll = true;
+        state.view.detach_cursor = Some((state.cursor.row, state.cursor.col));
     }
 
     /// Checks if the mouse event occurred within the editor's screen area.
@@ -255,6 +239,35 @@ pub struct MousePosition {
     pub(crate) row: usize,
     /// The column that the event occurred on.
     pub(crate) col: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EditorState, EditorView, Lines};
+    use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+
+    #[test]
+    fn scroll_moves_the_viewport_and_leaves_the_cursor() {
+        let text: String = (0..40)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut state = EditorState::new(Lines::from(text.as_str()));
+        let area = Rect::new(0, 0, 20, 6);
+        let mut buffer = Buffer::empty(area);
+        EditorView::new(&mut state).render(area, &mut buffer);
+
+        let cursor = state.cursor;
+        MouseEventHandler::on_event(MouseEvent::ScrollDown(MousePosition::new(1, 1)), &mut state);
+        assert_eq!(state.cursor, cursor);
+        assert!(state.viewport_offset().1 > 0);
+
+        EditorView::new(&mut state).render(area, &mut buffer);
+        assert_eq!(state.cursor, cursor);
+        assert!(state.viewport_offset().1 > 0);
+        assert!(state.cursor_screen_position().is_none());
+    }
 }
 
 impl MousePosition {

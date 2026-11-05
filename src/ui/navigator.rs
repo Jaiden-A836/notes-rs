@@ -37,15 +37,18 @@ pub(super) fn draw_navigator(f: &mut Frame, app: &mut App, area: Rect, hits: &mu
             hits,
         );
     }
-    let sep = Rect::new(inner.x, inner.y + tree_h, inner.width, 1);
-    f.render_widget(
-        Span::styled(
-            format!(" {}", "─".repeat(inner.width as usize - 2)),
-            Style::new().fg(border()),
-        ),
-        sep,
+    // A dark gutter, not a hairline, so the tree and the notes read as two panels.
+    let gutter = u16::from(tree_h > 0 && inner.height.saturating_sub(tree_h) > 3);
+    if gutter == 1 {
+        let gap = Rect::new(inner.x, inner.y + tree_h, inner.width, 1);
+        f.render_widget(Block::new().style(Style::new().bg(background())), gap);
+    }
+    let list = Rect::new(
+        inner.x,
+        inner.y + tree_h + gutter,
+        inner.width,
+        inner.height - tree_h - gutter,
     );
-    let list = Rect::new(inner.x, sep.y + 1, inner.width, inner.height - tree_h - 1);
     draw_list(f, app, list, hits);
 }
 
@@ -54,13 +57,16 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
     if height == 0 {
         return;
     }
-    if app.tree_sel < app.tree_offset {
-        app.tree_offset = app.tree_sel;
-    } else if app.tree_sel >= app.tree_offset + height {
-        app.tree_offset = app.tree_sel + 1 - height;
+    let max_off = app.tree_rows.len().saturating_sub(height);
+    if app.tree_pinned {
+        if app.tree_sel < app.tree_offset {
+            app.tree_offset = app.tree_sel;
+        } else if app.tree_sel >= app.tree_offset + height {
+            app.tree_offset = app.tree_sel + 1 - height;
+        }
     }
-    let offset = app.tree_offset.min(app.tree_rows.len().saturating_sub(1));
-    app.tree_offset = offset;
+    app.tree_offset = app.tree_offset.min(max_off);
+    let offset = app.tree_offset;
 
     let focused = app.focus == Pane::Tree;
     let inner_w = area.width as usize - 1;
@@ -69,11 +75,6 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
     hits.tree_rows.clear();
     for (i, row) in app.tree_rows.iter().enumerate().skip(offset).take(height) {
         let active = row.filter().as_ref() == Some(&app.filter);
-        let marker = if active {
-            Span::styled("▎", Style::new().bg(surface()).fg(accent()))
-        } else {
-            Span::styled(" ", Style::new().bg(surface()))
-        };
         let glyph = |has: bool, key: String, depth: usize| {
             let g = if !has {
                 "  "
@@ -129,8 +130,10 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
         let label = truncate(&label, label_w);
         let pad = label_w.saturating_sub(label.chars().count());
         let mut style = style;
-        // Selection is a raised slate block with an orange-tinted label; never combine it
-        // with muted text (muted on muted vanishes).
+        if !matches!(row, TreeRow::Header(_)) {
+            style = style.fg(text_primary());
+        }
+        // Selection is a raised band with a light label. The accent stays on the bar.
         let y = area.y + (i - offset) as u16;
         let rect = Rect::new(area.x, y, area.width, 1);
         let drag = app.drag.as_ref().filter(|d| d.active);
@@ -143,19 +146,15 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
             _ => false,
         };
         let selected = focused && i == app.tree_sel && row.selectable();
-        let count_style = if selected {
-            Style::new()
-                .bg(surface_raised())
-                .fg(muted())
-                .add_modifier(highlight_mod())
-        } else {
-            row_bg.fg(muted())
-        };
-        if selected {
+        let band = selected || active;
+        if band {
             style = Style::new()
                 .bg(surface_raised())
-                .fg(accent())
-                .add_modifier(Modifier::BOLD | highlight_mod());
+                .fg(text_primary())
+                .add_modifier(highlight_mod());
+            if selected {
+                style = style.add_modifier(Modifier::BOLD);
+            }
         }
         if hovered && drag.is_some() {
             style = if droppable {
@@ -167,11 +166,25 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
                 Style::new().bg(surface_raised()).fg(err())
             };
         }
-        lines.push(Line::from(vec![
-            marker,
-            Span::styled(format!("{label}{} ", " ".repeat(pad)), style),
-            Span::styled(count_s, count_style),
-        ]));
+        let marker_bg = if band || (hovered && drag.is_some()) {
+            surface_raised()
+        } else {
+            surface()
+        };
+        let marker = if active || selected {
+            Span::styled("▎", Style::new().bg(marker_bg).fg(accent()))
+        } else {
+            Span::styled(" ", Style::new().bg(marker_bg))
+        };
+        let mut spans = vec![marker];
+        spans.extend(label_spans(&label, pad, style));
+        let count_bg = if band || (hovered && drag.is_some()) {
+            surface_raised()
+        } else {
+            surface()
+        };
+        spans.push(Span::styled(count_s, Style::new().bg(count_bg).fg(ok())));
+        lines.push(Line::from(spans));
         hits.tree_rows.push(rect);
     }
     f.render_widget(Paragraph::new(lines), area);
@@ -216,16 +229,23 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
         render_field(f, &mut app.query, field);
     } else {
         let q = app.query_text();
-        let text = if q.is_empty() {
-            " / search".to_string()
+        let rest = if q.is_empty() {
+            "search".to_string()
         } else {
-            format!(" / {q}")
+            q.clone()
         };
+        let shown = truncate(&rest, inner.width.saturating_sub(3) as usize);
+        let pad = (inner.width as usize).saturating_sub(3 + shown.chars().count());
+        let rest_style = Style::new().bg(surface()).fg(if q.is_empty() {
+            muted()
+        } else {
+            text_primary()
+        });
         f.render_widget(
-            Span::styled(
-                truncate(&text, inner.width as usize),
-                Style::new().fg(muted()),
-            ),
+            Line::from(vec![
+                Span::styled(" / ", Style::new().bg(surface()).fg(accent())),
+                Span::styled(format!("{shown}{}", " ".repeat(pad)), rest_style),
+            ]),
             search,
         );
     }
@@ -270,13 +290,18 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
     }
 
     let compact = app.cfg.appearance.compact;
-    let item_h = if compact { 1 } else { 2 };
+    // Title, meta, then a dark gap so notes don't run together.
+    let item_h = if compact { 1 } else { 3 };
     let cap = (list_body.height as usize / item_h).max(1);
-    if app.list_sel < app.list_offset {
-        app.list_offset = app.list_sel;
-    } else if app.list_sel >= app.list_offset + cap {
-        app.list_offset = app.list_sel + 1 - cap;
+    let max_off = app.visible.len().saturating_sub(cap);
+    if app.list_pinned {
+        if app.list_sel < app.list_offset {
+            app.list_offset = app.list_sel;
+        } else if app.list_sel >= app.list_offset + cap {
+            app.list_offset = app.list_sel + 1 - cap;
+        }
     }
+    app.list_offset = app.list_offset.min(max_off);
     let offset = app.list_offset;
     let picked = app.selected.clone();
     let notes = app.active_notes();
@@ -293,26 +318,46 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
             .as_ref()
             .filter(|d| d.active)
             .is_some_and(|d| d.sources.iter().any(|p| p == &note.path));
+        let row_bg = if hilite || marked {
+            surface_raised()
+        } else {
+            surface()
+        };
         let title_style = if dragging {
-            Style::new().bg(surface_raised()).fg(muted())
+            Style::new().bg(row_bg).fg(muted())
         } else if hilite || marked {
             Style::new()
-                .bg(surface_raised())
-                .fg(accent())
+                .bg(row_bg)
+                .fg(text_primary())
                 .add_modifier(Modifier::BOLD | highlight_mod())
         } else if selected {
-            Style::new().bg(surface()).add_modifier(Modifier::BOLD)
+            Style::new()
+                .bg(row_bg)
+                .fg(text_primary())
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().bg(surface())
+            Style::new().bg(row_bg).fg(text_primary())
         };
         let sub_style = if hilite || marked {
             Style::new()
-                .bg(surface_raised())
+                .bg(row_bg)
                 .fg(muted())
                 .add_modifier(highlight_mod())
         } else {
-            Style::new().bg(surface()).fg(muted())
+            Style::new().bg(row_bg).fg(muted())
         };
+        let mark = if hilite || marked || selected {
+            "▎"
+        } else {
+            " "
+        };
+        let mark_style = Style::new().bg(row_bg).fg(if marked {
+            accent2()
+        } else if hilite || selected {
+            accent()
+        } else {
+            row_bg
+        });
         let date = date_of(note, app.sort, dates);
         if compact {
             // ` title ……… date`
@@ -320,27 +365,35 @@ pub(super) fn draw_list(f: &mut Frame, app: &mut App, inner: Rect, hits: &mut Hi
             let title = truncate(&note.title, w.saturating_sub(date_w + 2));
             let pad = w.saturating_sub(title.chars().count() + date_w + 1);
             lines.push(Line::from(vec![
-                Span::styled(format!(" {title}{}", " ".repeat(pad)), title_style),
-                Span::styled(format!("{date} "), sub_style),
+                Span::styled(mark, mark_style),
+                Span::styled(format!("{title}{}", " ".repeat(pad)), title_style),
+                Span::styled(format!("{date} "), date_style(row_bg)),
             ]));
         } else {
             let title = truncate(&note.title, w);
             let pad = w.saturating_sub(title.chars().count());
-            lines.push(Line::from(Span::styled(
-                format!(" {title}{}", " ".repeat(pad)),
-                title_style,
-            )));
+            lines.push(Line::from(vec![
+                Span::styled(mark, mark_style),
+                Span::styled(format!("{title}{}", " ".repeat(pad)), title_style),
+            ]));
             let preview = note.preview();
-            let sub = if preview.is_empty() {
-                date
+            let meta = if preview.is_empty() {
+                String::new()
             } else {
-                format!("{date} · {preview}")
+                format!(" · {preview}")
             };
-            let sub = truncate(&sub, w);
-            let pad = w.saturating_sub(sub.chars().count());
+            let date_w = date.chars().count().min(w);
+            let date_shown: String = date.chars().take(date_w).collect();
+            let meta = truncate(&meta, w.saturating_sub(date_w));
+            let pad = w.saturating_sub(date_shown.chars().count() + meta.chars().count());
+            lines.push(Line::from(vec![
+                Span::styled(" ", sub_style),
+                Span::styled(date_shown, date_style(row_bg)),
+                Span::styled(format!("{meta}{}", " ".repeat(pad)), sub_style),
+            ]));
             lines.push(Line::from(Span::styled(
-                format!(" {sub}{}", " ".repeat(pad)),
-                sub_style,
+                " ".repeat(list_body.width as usize),
+                Style::new().bg(background()),
             )));
         }
         let y = list_body.y + ((row - offset) * item_h) as u16;
@@ -420,6 +473,28 @@ fn draw_batch_bar(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
         x += w + 2;
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn date_style(bg: ratatui::style::Color) -> Style {
+    Style::new().bg(bg).fg(accent())
+}
+
+/// Label text, with the fold arrow in the accent color, padded out to the count column.
+fn label_spans(label: &str, pad: usize, style: Style) -> Vec<Span<'static>> {
+    let tail = format!("{} ", " ".repeat(pad));
+    let Some(i) = label.find(['▸', '▾']) else {
+        return vec![Span::styled(format!("{label}{tail}"), style)];
+    };
+    let (pre, rest) = label.split_at(i);
+    let arrow: String = rest.chars().take(1).collect();
+    let post: String = rest.chars().skip(1).collect();
+    let mut spans = Vec::new();
+    if !pre.is_empty() {
+        spans.push(Span::styled(pre.to_string(), style));
+    }
+    spans.push(Span::styled(arrow, style.fg(accent())));
+    spans.push(Span::styled(format!("{post}{tail}"), style));
+    spans
 }
 
 pub(super) fn centered_text(f: &mut Frame, area: Rect, lines: Vec<String>) {

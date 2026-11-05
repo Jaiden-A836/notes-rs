@@ -869,6 +869,37 @@ fn ctrl_c_copies_and_does_not_quit() {
 }
 
 #[test]
+fn wheel_scrolls_the_list_without_opening_notes() {
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let mut f = fixture(&[
+        ("a.md", "# A\n"),
+        ("b.md", "# B\n"),
+        ("c.md", "# C\n"),
+        ("d.md", "# D\n"),
+        ("e.md", "# E\n"),
+        ("f.md", "# F\n"),
+    ]);
+    let app = &mut f.app;
+    app.hits.list = Rect::new(0, 0, 20, 4);
+    let sel = app.list_sel;
+    let tabs = app.tabs.len();
+    app.on_mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 2,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.list_sel, sel);
+    assert_eq!(app.tabs.len(), tabs);
+    assert_eq!(app.list_offset, WHEEL_STEP);
+    assert!(!app.list_pinned);
+    app.move_list(1);
+    assert!(app.list_pinned);
+}
+
+#[test]
 fn dest_allowed_rejects_the_same_folder() {
     let file = PathBuf::from("/tmp/notes/a.md");
     let folder = PathBuf::from("/tmp/notes");

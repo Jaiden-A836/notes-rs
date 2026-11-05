@@ -259,9 +259,13 @@ pub struct App {
     pub tree_rows: Vec<TreeRow>,
     pub tree_sel: usize,
     pub tree_offset: usize,
+    /// Keep `tree_sel` on screen. Wheel scrolling turns this off until the next move.
+    pub tree_pinned: bool,
     pub visible: Vec<usize>,
     pub list_sel: usize,
     pub list_offset: usize,
+    /// Keep `list_sel` on screen. Wheel scrolling turns this off until the next move.
+    pub list_pinned: bool,
     /// Notes explicitly selected in the current list. The cursor alone is not a selection.
     pub selected: HashSet<PathBuf>,
     /// Visible-list index that shift-selection extends from.
@@ -382,9 +386,11 @@ impl App {
             tree_rows: Vec::new(),
             tree_sel: 0,
             tree_offset: 0,
+            tree_pinned: true,
             visible: Vec::new(),
             list_sel: 0,
             list_offset: 0,
+            list_pinned: true,
             selected: HashSet::new(),
             sel_anchor: 0,
             query: single_line(""),
