@@ -7,8 +7,10 @@ use edtui::{EditorState, Highlight, Index2, Lines};
 use ratatui::style::{Modifier, Style};
 
 use crate::config;
-use crate::note::is_tag_char;
-use crate::ui::theme::{accent, accent2, code, muted, surface_raised, tag, warn};
+use crate::note::{self, is_tag_char};
+use crate::ui::theme::{
+    accent, accent2, background, code, err, muted, ok, surface_raised, tag, warn,
+};
 
 /// Styles for one highlight mode; `highlights` never builds a `Style` itself.
 pub struct Scheme {
@@ -21,6 +23,13 @@ pub struct Scheme {
     pub quote: Style,
     pub task: Style,
     pub dim: Style,
+    /// `==highlight==` marker.
+    pub mark: Style,
+    /// `~~struck~~` text.
+    pub strike: Style,
+    /// `%%comment%%` text.
+    pub comment: Style,
+    colored: bool,
 }
 
 impl Scheme {
@@ -37,6 +46,10 @@ impl Scheme {
             quote: Style::new().add_modifier(Modifier::ITALIC),
             task: dim,
             dim,
+            mark: Style::new().add_modifier(Modifier::REVERSED),
+            strike: Style::new().add_modifier(Modifier::CROSSED_OUT),
+            comment: dim.add_modifier(Modifier::ITALIC),
+            colored: false,
         }
     }
 
@@ -53,6 +66,10 @@ impl Scheme {
             quote: dim.add_modifier(Modifier::ITALIC),
             task: accent,
             dim,
+            mark: Style::new().fg(background()).bg(warn()),
+            strike: dim.add_modifier(Modifier::CROSSED_OUT),
+            comment: dim.add_modifier(Modifier::ITALIC),
+            colored: true,
         }
     }
 
@@ -155,7 +172,9 @@ pub fn link_at(line: &[char], col: usize) -> Option<String> {
     while i + 1 < line.len() {
         if let Some((j, start, end)) = wikilink(line, i) {
             if (i..=j + 1).contains(&col) {
-                return Some(line[start..=end].iter().collect());
+                let inner: String = line[start..=end].iter().collect();
+                let target = note::link_note(&inner);
+                return (!target.is_empty()).then(|| target.to_string());
             }
             i = j + 2;
             continue;
@@ -200,10 +219,22 @@ fn is_word(c: Option<&char>) -> bool {
     c.is_some_and(|c| c.is_alphanumeric())
 }
 
-/// Inline elements: code spans, links, bold/italic, tags.
-fn inline(line: &[char], from: usize, s: &mut Sink, sc: &Scheme) {
+/// Index of the first character of a two-character closer (`==`, `~~`, `%%`).
+fn closer(line: &[char], from: usize, until: usize, ch: char) -> Option<usize> {
+    let mut i = from;
+    while i + 1 < until {
+        if line[i] == ch && line[i + 1] == ch {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Inline elements: code spans, links, bold/italic, tags, highlights, strike, comments.
+fn inline(line: &[char], from: usize, until: usize, s: &mut Sink, sc: &Scheme) {
     let dim_s = sc.dim;
-    let n = line.len();
+    let n = until.min(line.len());
     let mut i = from;
     while i < n {
         let c = line[i];
@@ -219,11 +250,40 @@ fn inline(line: &[char], from: usize, s: &mut Sink, sc: &Scheme) {
                     continue;
                 }
             }
+            '=' | '~' | '%' => {
+                let mate = line.get(i + 1) == Some(&c);
+                let doubled = line.get(i.wrapping_sub(1)) == Some(&c);
+                if mate
+                    && !doubled
+                    && let Some(j) = closer(line, i + 2, n, c)
+                {
+                    if j > i + 2 {
+                        let style = match c {
+                            '=' => sc.mark,
+                            '~' => sc.strike,
+                            _ => sc.comment,
+                        };
+                        s.push(i, i + 1, dim_s);
+                        s.push(j, j + 1, dim_s);
+                        s.push(i + 2, j - 1, style);
+                    }
+                    i = j + 2;
+                    continue;
+                }
+            }
             '[' => {
-                // [[wikilink]]
-                if let Some((j, _, _)) = wikilink(line, i) {
+                // [[wikilink]]. Text after `|` is the alias Obsidian shows.
+                if let Some((j, start, end)) = wikilink(line, i) {
                     s.push(i, i + 1, dim_s);
-                    s.push(i + 2, j - 1, sc.link);
+                    if let Some(bar) = line[start..=end].iter().position(|&ch| ch == '|') {
+                        let bar = start + bar;
+                        s.push(start, bar, dim_s);
+                        if bar < end {
+                            s.push(bar + 1, end, sc.link);
+                        }
+                    } else {
+                        s.push(start, end, sc.link);
+                    }
                     s.push(j, j + 1, dim_s);
                     i = j + 2;
                     continue;
@@ -289,6 +349,73 @@ fn inline(line: &[char], from: usize, s: &mut Sink, sc: &Scheme) {
     }
 }
 
+struct CalloutLine {
+    bracket: usize,
+    /// Inclusive end of `[!type]` and a trailing `+` or `-` fold marker.
+    chrome_end: usize,
+    name: String,
+    title: usize,
+}
+
+/// `> [!type] title`, with the fold marker either inside (`[!type-]`) or just after (`[!type]-`).
+fn callout_line(line: &[char], indent: usize) -> Option<CalloutLine> {
+    let mut i = indent + 1;
+    if line.get(i) == Some(&' ') {
+        i += 1;
+    }
+    if line.get(i) != Some(&'[') || line.get(i + 1) != Some(&'!') {
+        return None;
+    }
+    let name_at = i + 2;
+    let close = (name_at..line.len()).find(|&k| line[k] == ']')?;
+    let mut name: String = line[name_at..close].iter().collect();
+    if name.len() > 1 && (name.ends_with('+') || name.ends_with('-')) {
+        name.pop();
+    }
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let mut chrome_end = close;
+    if matches!(line.get(close + 1), Some('+' | '-')) {
+        chrome_end = close + 1;
+    }
+    let mut title = chrome_end + 1;
+    if line.get(title) == Some(&' ') {
+        title += 1;
+    }
+    Some(CalloutLine {
+        bracket: i,
+        chrome_end,
+        name,
+        title,
+    })
+}
+
+fn callout_style(name: &str, colored: bool) -> (Style, Style) {
+    if !colored {
+        return (
+            Style::new().add_modifier(Modifier::BOLD),
+            Style::new().fg(muted()).add_modifier(Modifier::ITALIC),
+        );
+    }
+    let fg = match name.to_ascii_lowercase().as_str() {
+        "success" | "check" | "done" | "tip" | "hint" => ok(),
+        "important" | "example" => accent(),
+        "question" | "help" | "faq" | "warning" | "caution" | "attention" => warn(),
+        "failure" | "fail" | "missing" | "danger" | "error" | "bug" => err(),
+        "quote" | "cite" => muted(),
+        _ => code(),
+    };
+    (
+        Style::new().fg(fg).add_modifier(Modifier::BOLD),
+        Style::new().fg(fg),
+    )
+}
+
 fn line_starts_with(line: &[char], prefix: &str) -> bool {
     line.iter()
         .skip_while(|c| c.is_whitespace())
@@ -302,16 +429,19 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
     let dim_s = sc.dim;
     let mut out = Vec::new();
     let mut in_fence = false;
+    let mut callout: Option<Style> = None;
     for (row, line) in lines.iter_row().enumerate() {
         let line: &[char] = line;
         let n = line.len();
         if n == 0 {
+            callout = None;
             continue;
         }
         let mut s = Sink { row, out: &mut out };
         if line_starts_with(line, "```") {
             s.push(0, n - 1, dim_s);
             in_fence = !in_fence;
+            callout = None;
             continue;
         }
         if in_fence {
@@ -322,7 +452,7 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
         let hashes = line.iter().take_while(|c| **c == '#').count();
         if (1..=6).contains(&hashes) && line.get(hashes) == Some(&' ') {
             s.push(0, hashes, dim_s);
-            inline(line, hashes + 1, &mut s, sc);
+            inline(line, hashes + 1, line.len(), &mut s, sc);
             let style = match hashes {
                 1 => sc.h1,
                 2 => sc.h2,
@@ -336,14 +466,38 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
             s.push(0, n - 1, dim_s);
             continue;
         }
-        // Blockquote: `>` dim, text `quote`.
+        // Blockquote. `> [!type] title` is an Obsidian callout; following `>` lines keep its color.
         let indent = line.iter().take_while(|c| **c == ' ').count();
         if line.get(indent) == Some(&'>') {
+            if let Some(head) = callout_line(line, indent) {
+                let (title_style, body) = callout_style(&head.name, sc.colored);
+                callout = Some(body);
+                s.push(indent, indent, title_style);
+                if head.title < n {
+                    s.push(head.bracket, head.chrome_end, dim_s);
+                    inline(line, head.title, n, &mut s, sc);
+                    s.push(head.title, n - 1, title_style);
+                } else {
+                    s.push(head.bracket, n - 1, title_style);
+                }
+                continue;
+            }
+            if let Some(body) = callout {
+                s.push(indent, indent, body.add_modifier(Modifier::BOLD));
+                inline(line, indent + 1, n, &mut s, sc);
+                if indent + 1 < n {
+                    s.push(indent + 1, n - 1, body);
+                }
+                continue;
+            }
             s.push(indent, indent, dim_s);
-            inline(line, indent + 1, &mut s, sc);
-            s.push(indent + 1, n - 1, sc.quote);
+            inline(line, indent + 1, n, &mut s, sc);
+            if indent + 1 < n {
+                s.push(indent + 1, n - 1, sc.quote);
+            }
             continue;
         }
+        callout = None;
         // List item: marker dim, open checkbox `task`; done items dim + crossed out.
         if let Some(item) = list_line(line) {
             if item.done {
@@ -357,10 +511,10 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
                 }
                 None => s.push(indent, item.text_start.saturating_sub(1), dim_s),
             }
-            inline(line, item.text_start, &mut s, sc);
+            inline(line, item.text_start, n, &mut s, sc);
             continue;
         }
-        inline(line, 0, &mut s, sc);
+        inline(line, 0, n, &mut s, sc);
         // First line without `#` is still the title.
         if row == 0 {
             s.push(0, n - 1, sc.h1);
@@ -371,6 +525,205 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
 
 pub fn refresh(editor: &mut EditorState, mode: config::Highlight) {
     editor.highlights = highlights(&editor.lines, &Scheme::for_mode(mode));
+}
+
+/// Reading-view source. Callouts become GitHub alerts, `==marks==` become bold,
+/// `%%comments%%` drop out, and wikilinks show their alias or note name.
+pub fn reading(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_fence = false;
+    let mut in_comment = false;
+    let mut hide_callout = false;
+    for line in text.split_inclusive('\n') {
+        let nl = if line.ends_with('\n') { "\n" } else { "" };
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        if in_comment {
+            if let Some(end) = body.find("%%") {
+                in_comment = false;
+                out.push_str(&take_inline(&body[end + 2..], &mut in_comment));
+                out.push_str(nl);
+            }
+            continue;
+        }
+        if body.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            hide_callout = false;
+            out.push_str(line);
+            continue;
+        }
+        if in_fence {
+            out.push_str(line);
+            continue;
+        }
+        if let Some((indent, quote)) = quote_rest(body) {
+            if let Some((name, closed, title)) = parse_callout(quote) {
+                hide_callout = closed;
+                out.push_str(indent);
+                out.push_str("> [!");
+                out.push_str(gfm_kind(name));
+                out.push(']');
+                out.push_str(nl);
+                if !title.is_empty() {
+                    let title = take_inline(title, &mut in_comment);
+                    out.push_str(indent);
+                    out.push_str("> ");
+                    out.push_str(&emphasize(title));
+                    out.push_str(nl);
+                }
+                continue;
+            }
+            if hide_callout {
+                continue;
+            }
+            out.push_str(indent);
+            out.push_str("> ");
+            out.push_str(&take_inline(quote, &mut in_comment));
+            out.push_str(nl);
+            continue;
+        }
+        hide_callout = false;
+        out.push_str(&take_inline(body, &mut in_comment));
+        out.push_str(nl);
+    }
+    out
+}
+
+fn quote_rest(line: &str) -> Option<(&str, &str)> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix('>')?;
+    let indent_len = line.len() - trimmed.len();
+    Some((&line[..indent_len], rest.strip_prefix(' ').unwrap_or(rest)))
+}
+
+/// `(type, collapsed, title)`.
+fn parse_callout(body: &str) -> Option<(&str, bool, &str)> {
+    let body = body.strip_prefix("[!")?;
+    let close = body.find(']')?;
+    let mut name = &body[..close];
+    let mut closed = false;
+    if let Some(stripped) = name.strip_suffix('-').filter(|n| !n.is_empty()) {
+        name = stripped;
+        closed = true;
+    } else if let Some(stripped) = name.strip_suffix('+').filter(|n| !n.is_empty()) {
+        name = stripped;
+    }
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let mut after = &body[close + 1..];
+    if let Some(rest) = after.strip_prefix('-') {
+        closed = true;
+        after = rest;
+    } else if let Some(rest) = after.strip_prefix('+') {
+        after = rest;
+    }
+    Some((name, closed, after.trim()))
+}
+
+fn gfm_kind(name: &str) -> &'static str {
+    match name.to_ascii_lowercase().as_str() {
+        "tip" | "hint" | "success" | "check" | "done" => "TIP",
+        "important" | "example" => "IMPORTANT",
+        "warning" | "attention" | "question" | "help" | "faq" => "WARNING",
+        "caution" | "failure" | "fail" | "missing" | "danger" | "error" | "bug" => "CAUTION",
+        _ => "NOTE",
+    }
+}
+
+fn emphasize(text: String) -> String {
+    if text.contains(['*', '_', '`']) {
+        text
+    } else {
+        format!("**{text}**")
+    }
+}
+
+fn take_inline(line: &str, in_comment: &mut bool) -> String {
+    match transform_inline(line) {
+        Inline::Text(text) => text,
+        Inline::OpenComment(text) => {
+            *in_comment = true;
+            text
+        }
+    }
+}
+
+enum Inline {
+    Text(String),
+    OpenComment(String),
+}
+
+fn transform_inline(line: &str) -> Inline {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '`' {
+            let start = i;
+            i += 1;
+            while i < chars.len() && chars[i] != '`' {
+                i += 1;
+            }
+            if i < chars.len() {
+                i += 1;
+            }
+            out.extend(chars[start..i].iter());
+            continue;
+        }
+        if chars.get(i) == Some(&'%') && chars.get(i + 1) == Some(&'%') {
+            match closer(&chars, i + 2, chars.len(), '%') {
+                Some(j) => i = j + 2,
+                None => return Inline::OpenComment(out),
+            }
+            continue;
+        }
+        if chars.get(i) == Some(&'=')
+            && chars.get(i + 1) == Some(&'=')
+            && let Some(j) = closer(&chars, i + 2, chars.len(), '=')
+        {
+            let inner: String = chars[i + 2..j].iter().collect();
+            if inner.is_empty() {
+                out.push('=');
+                out.push('=');
+                i += 2;
+                continue;
+            }
+            out.push_str(&emphasize(inner));
+            i = j + 2;
+            continue;
+        }
+        if chars.get(i) == Some(&'[')
+            && chars.get(i + 1) == Some(&'[')
+            && let Some(rel) = chars[i + 2..].windows(2).position(|w| w == [']', ']'])
+        {
+            let inner: String = chars[i + 2..i + 2 + rel].iter().collect();
+            if !inner.is_empty() && !inner.contains(['[', ']']) {
+                let shown = display_link(&inner);
+                if shown.is_empty() {
+                    out.extend(chars[i..i + 2 + rel + 2].iter());
+                } else {
+                    out.push_str(&shown);
+                }
+                i += rel + 4;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    Inline::Text(out)
+}
+
+fn display_link(inner: &str) -> String {
+    let trimmed = inner.trim();
+    match trimmed.split_once('|') {
+        Some((_, alias)) if !alias.trim().is_empty() => alias.trim().to_string(),
+        _ => note::link_note(trimmed).to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -445,6 +798,10 @@ mod tests {
         assert_eq!(link_at(&chars("[[]]"), 1), None);
         assert_eq!(link_at(&chars("[[ a ]]"), 2).as_deref(), Some("a"));
         assert_eq!(link_at(&chars("[[a[b]]"), 2), None);
+        assert_eq!(
+            link_at(&chars("[[Plan#today|later]]"), 4).as_deref(),
+            Some("Plan")
+        );
     }
 
     #[test]
@@ -491,5 +848,51 @@ mod tests {
             .find(|h| h.start == Index2::new(1, 0))
             .expect("fenced body range");
         assert_eq!(body.style, Scheme::color().code);
+    }
+
+    #[test]
+    fn highlights_mark_obsidian_inline_syntax() {
+        let lines = Lines::from("==hot== ~~old~~ %%no%% [[Plan|today]]\n");
+        let hl = highlights(&lines, &Scheme::color());
+        let at = |start, end| {
+            hl.iter()
+                .find(|h| h.start == Index2::new(0, start) && h.end == Index2::new(0, end))
+                .unwrap_or_else(|| panic!("no range {start}..={end}"))
+        };
+        assert_eq!(at(2, 4).style.bg, Some(warn()));
+        assert!(
+            at(10, 12)
+                .style
+                .add_modifier
+                .contains(Modifier::CROSSED_OUT)
+        );
+        assert!(at(18, 19).style.add_modifier.contains(Modifier::ITALIC));
+        assert_eq!(at(30, 34).style.fg, Some(accent()));
+        assert_eq!(at(25, 29).style.fg, Some(muted()));
+    }
+
+    #[test]
+    fn highlights_color_callouts_and_their_body() {
+        let lines = Lines::from("> [!warning] Careful\n> mind the edge\nplain\n");
+        let hl = highlights(&lines, &Scheme::color());
+        let row = |row, start| {
+            hl.iter()
+                .find(|h| h.start == Index2::new(row, start))
+                .unwrap_or_else(|| panic!("no range on {row}:{start}"))
+        };
+        assert_eq!(row(0, 2).style.fg, Some(muted()));
+        assert_eq!(row(0, 13).style.fg, Some(warn()));
+        assert!(row(0, 13).style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(row(1, 1).style.fg, Some(warn()));
+        assert!(hl.iter().all(|h| h.start.row != 2));
+    }
+
+    #[test]
+    fn reading_hides_comments_and_renders_callouts() {
+        let src = "see [[Plan|today]] ==now== %%hide%%\n> [!warning]- Later\n> secret\n> [!tip] Go\n> do it\n";
+        assert_eq!(
+            reading(src),
+            "see today **now** \n> [!WARNING]\n> **Later**\n> [!TIP]\n> **Go**\n> do it\n"
+        );
     }
 }

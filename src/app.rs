@@ -39,7 +39,7 @@ pub use settings::{SETTINGS_SECTIONS, SettingKind, SettingsPage};
 pub mod keymap;
 mod keys;
 mod links;
-mod markdown;
+pub(crate) mod markdown;
 mod menu;
 mod mouse;
 mod navigate;

@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::app::markdown;
+
 pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hits) {
     let focused = app.focus == Pane::Editor;
     let in_trash = app.tab_in_trash(app.active);
@@ -36,8 +38,9 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
 
     let tab = app.active_tab_mut().expect("checked above");
     if preview {
+        let source = markdown::reading(&text);
         let md: Text = tui_markdown::from_str_with_options(
-            &text,
+            &source,
             &tui_markdown::Options::new(MdStyle(highlight)),
         );
         let paragraph = Paragraph::new(md).wrap(Wrap { trim: false });
@@ -139,7 +142,7 @@ impl tui_markdown::StyleSheet for MdStyle {
         match (self.0, level) {
             (config::Highlight::Mono, _) => Style::new().add_modifier(Modifier::BOLD),
             (_, 1) => Style::new().fg(accent()).add_modifier(Modifier::BOLD),
-            (_, 2) => Style::new().fg(accent()),
+            (_, 2) => Style::new().fg(warn()),
             _ => Style::new().fg(accent2()),
         }
     }
@@ -155,7 +158,7 @@ impl tui_markdown::StyleSheet for MdStyle {
     fn link(&self) -> Style {
         let s = Style::new().add_modifier(Modifier::UNDERLINED);
         match self.0 {
-            config::Highlight::Color => s.fg(muted()),
+            config::Highlight::Color => s.fg(accent()),
             config::Highlight::Mono => s,
         }
     }
@@ -181,7 +184,26 @@ impl tui_markdown::StyleSheet for MdStyle {
     fn table_border(&self) -> Style {
         Style::new().fg(border())
     }
-    fn alert(&self, _kind: tui_markdown::AlertKind) -> Style {
-        Style::new().fg(warn())
+    fn alert(&self, kind: tui_markdown::AlertKind) -> Style {
+        use tui_markdown::AlertKind;
+        match (self.0, kind) {
+            (config::Highlight::Mono, _) => Style::new().add_modifier(Modifier::BOLD),
+            (_, AlertKind::Note) => Style::new().fg(code()),
+            (_, AlertKind::Tip) => Style::new().fg(ok()),
+            (_, AlertKind::Important) => Style::new().fg(accent()),
+            (_, AlertKind::Warning) => Style::new().fg(warn()),
+            (_, AlertKind::Caution) => Style::new().fg(err()),
+        }
+    }
+
+    fn alert_icon(&self, kind: tui_markdown::AlertKind) -> &str {
+        use tui_markdown::AlertKind;
+        match kind {
+            AlertKind::Note => "●",
+            AlertKind::Tip => "+",
+            AlertKind::Important => "!",
+            AlertKind::Warning => "!",
+            AlertKind::Caution => "x",
+        }
     }
 }

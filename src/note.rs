@@ -212,6 +212,11 @@ pub fn link_key(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
+/// Note name inside a wikilink. `Note#heading|label` resolves to `Note`.
+pub fn link_note(inner: &str) -> &str {
+    inner.split(['#', '|']).next().unwrap_or(inner).trim()
+}
+
 /// `[[target]]` span starting at byte `open` (which must point at `[[`): the byte range of
 /// the trimmed inner text and the byte index just past the closing `]]`. A target is the
 /// text up to the next `]]` on the line; it is rejected when empty after trimming or when
@@ -254,10 +259,12 @@ pub fn links_of(text: &str) -> Vec<String> {
             let open = from + off;
             match link_span(line, open) {
                 Some((inner, end)) => {
-                    let target = &line[inner];
-                    let key = link_key(target);
-                    if !links.iter().any(|l| link_key(l) == key) {
-                        links.push(target.to_string());
+                    let target = link_note(&line[inner]);
+                    if !target.is_empty() {
+                        let key = link_key(target);
+                        if !links.iter().any(|l| link_key(l) == key) {
+                            links.push(target.to_string());
+                        }
                     }
                     from = end;
                 }
@@ -290,10 +297,13 @@ pub fn replace_links(text: &str, old: &str, new: &str) -> String {
             let open = from + off;
             match link_span(body, open) {
                 Some((inner, end)) => {
-                    if link_key(&body[inner.clone()]) == key {
-                        out.push_str(&body[from..inner.start]);
+                    let raw = &body[inner.clone()];
+                    let note = link_note(raw);
+                    if !note.is_empty() && link_key(note) == key {
+                        let off = raw.find(note).unwrap_or(0);
+                        out.push_str(&body[from..inner.start + off]);
                         out.push_str(new);
-                        out.push_str(&body[inner.end..end]);
+                        out.push_str(&body[inner.start + off + note.len()..end]);
                     } else {
                         out.push_str(&body[from..end]);
                     }
@@ -416,5 +426,18 @@ mod tests {
             replace_links("x [[ old ]]\n```\n[[old]]\n```\n[[old]]", "old", "N"),
             "x [[ N ]]\n```\n[[old]]\n```\n[[N]]"
         );
+        assert_eq!(
+            replace_links("[[Old#sec|label]]", "old", "New"),
+            "[[New#sec|label]]"
+        );
+    }
+
+    #[test]
+    fn links_use_the_note_name_before_a_heading_or_alias() {
+        assert_eq!(
+            links_of("[[Plan#today|later]] [[plan]]"),
+            vec!["Plan".to_string()]
+        );
+        assert_eq!(link_note("  Note#h|alias "), "Note");
     }
 }
