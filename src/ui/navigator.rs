@@ -165,6 +165,12 @@ pub(super) fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hit
             } else {
                 Style::new().bg(surface_raised()).fg(err())
             };
+        } else if !band {
+            if matches!(row, TreeRow::Tag(_)) {
+                style = style.fg(accent2());
+            } else if matches!(row, TreeRow::Trash) {
+                style = style.fg(err());
+            }
         }
         let marker_bg = if band || (hovered && drag.is_some()) {
             surface_raised()
@@ -477,7 +483,7 @@ fn draw_batch_bar(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
 }
 
 fn date_style(bg: ratatui::style::Color) -> Style {
-    Style::new().bg(bg).fg(accent())
+    Style::new().bg(bg).fg(warn())
 }
 
 /// Label text, with the fold arrow in the accent color, padded out to the count column.

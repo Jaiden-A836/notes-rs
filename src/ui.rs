@@ -222,7 +222,7 @@ pub mod theme {
         pub ok: Color,
         pub warn: Color,
         pub err: Color,
-        /// Inline code / markdown code spans.
+        /// Inline code. Steel blue-gray, the cool contrast against warm text.
         pub code: Color,
         /// `#tag` highlighting.
         pub tag: Color,
@@ -233,16 +233,16 @@ pub mod theme {
             Palette {
                 background: Color::Rgb(0x17, 0x1B, 0x21),
                 surface: Color::Rgb(0x22, 0x27, 0x2F),
-                surface_raised: Color::Rgb(0x3C, 0x44, 0x50),
-                border: Color::Rgb(0x5C, 0x67, 0x76),
-                text_primary: Color::Rgb(0xF2, 0xF4, 0xF8),
-                muted: Color::Rgb(0xB4, 0xBE, 0xCB),
+                surface_raised: Color::Rgb(0x34, 0x3B, 0x46),
+                border: Color::Rgb(0x48, 0x51, 0x5D),
+                text_primary: Color::Rgb(0xE5, 0xE8, 0xEE),
+                muted: Color::Rgb(0xA5, 0xAD, 0xB9),
                 accent: Color::Rgb(0xD9, 0x78, 0x39),
                 accent2: Color::Rgb(0xA9, 0x4E, 0x3B),
                 ok: Color::Rgb(0x79, 0xB8, 0x9B),
                 warn: Color::Rgb(0xD5, 0xA1, 0x5F),
                 err: Color::Rgb(0xD1, 0x7B, 0x70),
-                code: Color::Rgb(0xA5, 0xAD, 0xB9),
+                code: Color::Rgb(0x8F, 0x9C, 0xAC),
                 tag: Color::Rgb(0xA9, 0x4E, 0x3B),
             }
         }

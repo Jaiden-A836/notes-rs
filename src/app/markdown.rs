@@ -8,7 +8,7 @@ use ratatui::style::{Modifier, Style};
 
 use crate::config;
 use crate::note::is_tag_char;
-use crate::ui::theme::{accent, accent2, code, muted, surface_raised, tag};
+use crate::ui::theme::{accent, accent2, code, muted, surface_raised, tag, warn};
 
 /// Styles for one highlight mode; `highlights` never builds a `Style` itself.
 pub struct Scheme {
@@ -45,7 +45,7 @@ impl Scheme {
         let accent = Style::new().fg(accent());
         Scheme {
             h1: accent.add_modifier(Modifier::BOLD),
-            h2: accent,
+            h2: Style::new().fg(warn()),
             h3: Style::new().fg(accent2()),
             code: Style::new().fg(code()).bg(surface_raised()),
             link: accent.add_modifier(Modifier::UNDERLINED),

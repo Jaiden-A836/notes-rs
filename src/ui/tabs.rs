@@ -39,7 +39,7 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
         let mut style = if active {
             Style::new()
                 .bg(surface_raised())
-                .fg(accent())
+                .fg(text_primary())
                 .add_modifier(Modifier::BOLD)
         } else {
             dim_s
@@ -48,6 +48,12 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
             style = style.add_modifier(Modifier::ITALIC);
         }
         let mut spans = Vec::new();
+        if active {
+            spans.push(Span::styled(
+                "▎",
+                Style::new().bg(surface_raised()).fg(accent()),
+            ));
+        }
         let numbered = app.cfg.appearance.tab_numbers == TabNumbers::Always || app.tabs.len() > 1;
         let text = if numbered {
             format!(" {} {}", i + 1, truncate(&title, title_w))
@@ -58,11 +64,9 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
         if tab.dirty {
             spans.push(Span::styled(
                 " ●",
-                if active {
-                    style
-                } else {
-                    Style::new().fg(warn())
-                },
+                Style::new()
+                    .bg(if active { surface_raised() } else { surface() })
+                    .fg(warn()),
             ));
         }
         if active {

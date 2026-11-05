@@ -91,7 +91,8 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits)
     if let Some((kind, text)) = app.status_text() {
         let color = match kind {
             StatusKind::Conflict | StatusKind::Failed => err(),
-            StatusKind::Reloaded | StatusKind::Info => muted(),
+            StatusKind::Reloaded => ok(),
+            StatusKind::Info => accent(),
         };
         // Message follows its dot with a plain space, not ` · `.
         left.push(seg(format!("● {text}"), Style::new().fg(color)).shrink(6, vec![String::new()]));
