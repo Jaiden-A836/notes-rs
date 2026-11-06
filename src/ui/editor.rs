@@ -25,34 +25,29 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
         config::Align::Center => full.x + (full.width - w) / 2,
     };
     let inner = Rect::new(x, full.y, w, full.height);
-    hits.editor = inner;
-    let Some(note) = app.current_note() else {
-        centered_text(f, inner, vec!["no open notes · ctrl+t to create".into()]);
-        return;
-    };
-    let text = note.text.clone();
-    let preview = app.active_tab().is_some_and(|t| t.preview) || in_trash;
-    let wrap = app.cfg.editor.wrap;
-    let highlight = app.cfg.editor.highlight;
-    let native = app.cfg.editor.cursor != config::CursorShape::Drawn;
 
-    let tab = app.active_tab_mut().expect("checked above");
-    if preview {
-        let source = markdown::reading(&text);
-        let md: Text = tui_markdown::from_str_with_options(
-            &source,
-            &tui_markdown::Options::new(MdStyle(highlight)),
-        );
-        let paragraph = Paragraph::new(md).wrap(Wrap { trim: false });
-        // Scroll range comes from the *rendered* (wrapped) height, not the source line count,
-        // and stops once the last line is on screen.
-        let rendered = paragraph.line_count(inner.width);
-        tab.preview_max = rendered.saturating_sub(inner.height as usize) as u16;
-        tab.preview_scroll = tab.preview_scroll.min(tab.preview_max);
-        f.render_widget(paragraph.scroll((tab.preview_scroll, 0)), inner);
+    if in_trash {
+        hits.editor = Rect::default();
+        hits.preview = inner;
+        let Some(text) = app.current_note().map(|n| n.text.clone()) else {
+            centered_text(f, inner, vec!["no open notes · ctrl+t to create".into()]);
+            return;
+        };
+        let highlight = app.cfg.editor.highlight;
+        draw_reading(f, app, inner, &text, highlight);
         return;
     }
 
+    hits.editor = inner;
+    hits.preview = Rect::default();
+    if app.current_note().is_none() {
+        centered_text(f, inner, vec!["no open notes · ctrl+t to create".into()]);
+        return;
+    }
+
+    let wrap = app.cfg.editor.wrap;
+    let native = app.cfg.editor.cursor != config::CursorShape::Drawn;
+    let tab = app.active_tab_mut().expect("checked above");
     let cursor = if focused && !native {
         emphasis_style()
     } else {
@@ -78,6 +73,31 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     {
         f.set_cursor_position(pos);
     }
+}
+
+fn draw_reading(
+    f: &mut Frame,
+    app: &mut App,
+    area: Rect,
+    text: &str,
+    highlight: config::Highlight,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let source = markdown::reading(text);
+    let md: Text = tui_markdown::from_str_with_options(
+        &source,
+        &tui_markdown::Options::new(MdStyle(highlight))
+            .table_width(area.width)
+            .table_row_dividers(true),
+    );
+    let paragraph = Paragraph::new(md).wrap(Wrap { trim: false });
+    let rendered = paragraph.line_count(area.width);
+    let tab = app.active_tab_mut().expect("preview tab");
+    tab.preview_max = rendered.saturating_sub(area.height as usize) as u16;
+    tab.preview_scroll = tab.preview_scroll.min(tab.preview_max);
+    f.render_widget(paragraph.scroll((tab.preview_scroll, 0)), area);
 }
 
 pub(super) fn draw_popup(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
@@ -142,12 +162,15 @@ impl tui_markdown::StyleSheet for MdStyle {
         match (self.0, level) {
             (config::Highlight::Mono, _) => Style::new().add_modifier(Modifier::BOLD),
             (_, 1) => Style::new().fg(accent()).add_modifier(Modifier::BOLD),
-            (_, 2) => Style::new().fg(warn()),
-            _ => Style::new().fg(accent2()),
+            (_, 2) => Style::new().fg(warn()).add_modifier(Modifier::BOLD),
+            _ => Style::new().fg(accent2()).add_modifier(Modifier::BOLD),
         }
     }
-    fn heading_marker(&self, level: u8) -> &str {
-        if level == 1 { "" } else { "#" }
+    fn heading_marker(&self, _level: u8) -> &str {
+        ""
+    }
+    fn code_block_fence(&self) -> &str {
+        ""
     }
     fn code(&self) -> Style {
         match self.0 {
@@ -173,16 +196,28 @@ impl tui_markdown::StyleSheet for MdStyle {
         Style::new().fg(muted())
     }
     fn math_inline(&self) -> Style {
-        Style::new()
+        Style::new().fg(accent2()).add_modifier(Modifier::ITALIC)
     }
     fn math_display(&self) -> Style {
-        Style::new()
+        Style::new().fg(accent2())
     }
     fn table_header(&self) -> Style {
-        Style::new().add_modifier(Modifier::BOLD)
+        match self.0 {
+            config::Highlight::Color => Style::new().fg(accent()).add_modifier(Modifier::BOLD),
+            config::Highlight::Mono => Style::new().add_modifier(Modifier::BOLD),
+        }
+    }
+    fn table_cell(&self) -> Style {
+        Style::new().fg(text_primary())
     }
     fn table_border(&self) -> Style {
         Style::new().fg(border())
+    }
+    fn list_marker(&self) -> Style {
+        match self.0 {
+            config::Highlight::Color => Style::new().fg(accent2()),
+            config::Highlight::Mono => Style::new().fg(muted()),
+        }
     }
     fn alert(&self, kind: tui_markdown::AlertKind) -> Style {
         use tui_markdown::AlertKind;

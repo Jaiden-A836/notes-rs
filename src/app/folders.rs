@@ -8,6 +8,14 @@ impl App {
         self.overlay = Overlay::Prompt(PromptKind::NewFolder(dir));
     }
 
+    pub(super) fn prompt_rename_note(&mut self, path: PathBuf) {
+        let Some((note, _)) = self.note_by_path(&path) else {
+            return;
+        };
+        self.prompt = single_line(&note.file_title());
+        self.overlay = Overlay::Prompt(PromptKind::RenameNote(path));
+    }
+
     pub(super) fn prompt_rename_folder(&mut self, dir: PathBuf) {
         if self.is_root(&dir) {
             self.set_status(
@@ -31,6 +39,72 @@ impl App {
         self.overlay = Overlay::Confirm(ConfirmAction::DeleteFolder(dir));
     }
 
+    fn finish_rename_note(&mut self, path: PathBuf, text: &str) {
+        if text.is_empty() {
+            self.set_status(StatusKind::Info, "rename cancelled".into());
+            return;
+        }
+        let old_stem = self
+            .note_by_path(&path)
+            .map(|(n, _)| n.file_title().into_owned())
+            .unwrap_or_default();
+        let new = match self.store.rename_path(&path, text) {
+            Ok(path) => path,
+            Err(e) => {
+                self.fail("rename", e);
+                return;
+            }
+        };
+        self.retarget_path(&path, &new);
+        let new_stem = self
+            .note_by_path(&new)
+            .map(|(n, _)| n.file_title().into_owned())
+            .unwrap_or_else(|| text.to_string());
+        if note::link_key(&old_stem) != note::link_key(&new_stem) {
+            self.relink(&old_stem, &new_stem, &new);
+        }
+        let links = self
+            .status
+            .as_ref()
+            .map(|s| s.text.clone())
+            .filter(|t| t.contains("updated links"))
+            .unwrap_or_default();
+        let message = if links.is_empty() {
+            format!("renamed to {new_stem}")
+        } else {
+            format!("renamed to {new_stem} · {links}")
+        };
+        self.set_status(StatusKind::Info, message);
+        self.refresh();
+        self.persist_session();
+    }
+
+    fn retarget_path(&mut self, old: &Path, new: &Path) {
+        if old == new {
+            return;
+        }
+        for tab in &mut self.tabs {
+            if tab.path == old {
+                tab.path = new.to_path_buf();
+            }
+        }
+        if self.selected.remove(old) {
+            self.selected.insert(new.to_path_buf());
+        }
+        if let Some(drag) = &mut self.drag {
+            for source in &mut drag.sources {
+                if source == old {
+                    *source = new.to_path_buf();
+                }
+            }
+        }
+        for row in &mut self.backlink_rows {
+            if row == old {
+                *row = new.to_path_buf();
+            }
+        }
+    }
+
     pub(super) fn submit_prompt(&mut self, kind: PromptKind) {
         let text = self.prompt.lines.to_string().trim().to_string();
         self.overlay = Overlay::None;
@@ -46,6 +120,7 @@ impl App {
                 }
                 Err(e) => self.fail("new folder", e),
             },
+            PromptKind::RenameNote(path) => self.finish_rename_note(path, &text),
             PromptKind::RenameFolder(dir) => match self.store.rename_folder(&dir, &text) {
                 Ok(new) => {
                     if let Some(TreeRow::Folder(f)) = self.tree_rows.get_mut(self.tree_sel)

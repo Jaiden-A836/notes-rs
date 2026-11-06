@@ -11,17 +11,18 @@ impl App {
                 self.tabs[i].pinned = true;
             }
         } else {
-            let Some((note, in_trash)) = self.note_by_path(&path) else {
+            let Some((note, _)) = self.note_by_path(&path) else {
                 return;
             };
             let text = note.text.clone();
             let tab = Tab {
                 path,
-                editor: self.new_editor(&text),
+                editor: self.new_editor(&text, true),
                 pinned: pin,
                 dirty: false,
                 last_edit: Instant::now(),
-                preview: in_trash,
+                // Obsidian-style live preview: one editable view that conceals chrome.
+                preview: true,
                 preview_scroll: 0,
                 preview_max: 0,
             };
@@ -41,18 +42,18 @@ impl App {
 
     /// Append a tab for `path` as-is (session restore): no preview replacement, no persist.
     pub(super) fn push_tab(&mut self, path: PathBuf, pinned: bool) -> bool {
-        let Some((note, in_trash)) = self.note_by_path(&path) else {
+        let Some((note, _)) = self.note_by_path(&path) else {
             return false;
         };
         let text = note.text.clone();
-        let editor = self.new_editor(&text);
+        let editor = self.new_editor(&text, true);
         self.tabs.push(Tab {
             path,
             editor,
             pinned,
             dirty: false,
             last_edit: Instant::now(),
-            preview: in_trash,
+            preview: true,
             preview_scroll: 0,
             preview_max: 0,
         });
@@ -133,19 +134,11 @@ impl App {
             self.tabs[i].dirty = false;
             return;
         }
-        let old_title = self.store.notes[idx].title.clone();
         match self.store.save(idx, &text) {
             Ok(SaveOutcome::Saved) => {
                 self.tabs[i].dirty = false;
                 self.tabs[i].path = self.store.notes[idx].path.clone();
                 self.refresh();
-                let new_title = self.store.notes[idx].title.clone();
-                if old_title != "Untitled"
-                    && note::link_key(&old_title) != note::link_key(&new_title)
-                {
-                    let p = self.tabs[i].path.clone();
-                    self.relink(&old_title, &new_title, &p);
-                }
             }
             Ok(SaveOutcome::Conflict(p)) => {
                 self.tabs[i].dirty = false;
@@ -157,7 +150,8 @@ impl App {
                     .note_by_path(&path)
                     .map(|(n, _)| n.text.clone())
                     .unwrap_or_default();
-                self.tabs[i].editor = self.new_editor(&external);
+                let live = self.tabs[i].preview;
+                self.tabs[i].editor = self.new_editor(&external, live);
                 self.refresh();
             }
             Err(e) => {
@@ -178,15 +172,21 @@ impl App {
         let Some(i) = self.tabs.get(self.active).map(|_| self.active) else {
             return;
         };
+        let live = self.tabs[i].preview;
+        let mode = self.cfg.editor.highlight;
         if !self.tabs[i].dirty {
             let text = self.tabs[i].editor.lines.to_string();
             let unchanged = self.tab_note(i).is_some_and(|n| n.text == text);
             if unchanged {
+                // Cursor-only moves still need a live-preview re-conceal.
+                if live {
+                    markdown::refresh(&mut self.tabs[i].editor, mode, true);
+                }
                 return;
             }
         }
         let tab = &mut self.tabs[i];
-        markdown::refresh(&mut tab.editor, self.cfg.editor.highlight);
+        markdown::refresh(&mut tab.editor, mode, live);
         tab.dirty = true;
         tab.last_edit = Instant::now();
         if !tab.pinned {
@@ -199,27 +199,34 @@ impl App {
     /// editor mode so an external `append` while reading does not jump to the top.
     pub(super) fn reload_tab(&mut self, i: usize, text: &str) {
         let mode = self.cfg.editor.highlight;
+        let live = self.tabs.get(i).is_some_and(|t| t.preview);
         let tab = &mut self.tabs[i];
-        Self::set_lines(&mut tab.editor, text, mode);
+        Self::set_lines(&mut tab.editor, text, mode, live);
         tab.dirty = false;
     }
 
     /// `editor.lines = text` with the cursor clamped into the new text and highlights redone.
-    pub(super) fn set_lines(editor: &mut EditorState, text: &str, mode: config::Highlight) {
+    pub(super) fn set_lines(
+        editor: &mut EditorState,
+        text: &str,
+        mode: config::Highlight,
+        live: bool,
+    ) {
         let cur = editor.cursor;
         editor.lines = Lines::from(text);
         editor.selection = None;
         let row = cur.row.min(editor.lines.len().saturating_sub(1));
         let col = cur.col.min(editor.lines.len_col(row).unwrap_or(0));
         editor.cursor = Index2::new(row, col);
-        markdown::refresh(editor, mode);
+        markdown::refresh(editor, mode, live);
     }
 
     /// Re-run the highlighter on every tab after `editor.highlight` changes.
     pub(super) fn rehighlight(&mut self) {
         let mode = self.cfg.editor.highlight;
         for t in &mut self.tabs {
-            markdown::refresh(&mut t.editor, mode);
+            let live = t.preview;
+            markdown::refresh(&mut t.editor, mode, live);
         }
     }
 
@@ -227,9 +234,12 @@ impl App {
         if self.tab_in_trash(self.active) {
             return;
         }
+        let mode = self.cfg.editor.highlight;
         if let Some(t) = self.active_tab_mut() {
             t.preview = !t.preview;
             t.preview_scroll = 0;
+            let live = t.preview;
+            markdown::refresh(&mut t.editor, mode, live);
         }
         self.popup = None;
     }

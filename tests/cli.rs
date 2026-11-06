@@ -194,22 +194,22 @@ fn new_from_stdin_without_title() {
 }
 
 #[test]
-fn write_replaces_text_and_renames_on_title_change() {
+fn write_replaces_text_and_keeps_the_file_name() {
     let v = Vault::new();
     v.write("b.md", "# B\n");
     v.write("a.md", "# A\n\nsee [[B]]\n");
     assert_eq!(
         v.ok_stdin(&["write", "b", "--stdin"], "# Bee\n\nbody\n"),
-        "wrote vault/bee\n"
+        "wrote vault/b\n"
     );
-    assert!(v.dir.join("bee.md").exists());
-    assert!(!v.dir.join("b.md").exists());
+    assert!(v.dir.join("b.md").exists());
+    assert!(!v.dir.join("bee.md").exists());
     assert_eq!(
         fs::read_to_string(v.dir.join("a.md")).unwrap(),
-        "# A\n\nsee [[Bee]]\n"
+        "# A\n\nsee [[B]]\n"
     );
     let one: serde_json::Value =
-        serde_json::from_str(&v.ok_stdin(&["write", "bee", "--stdin", "--json"], "# Bee\n\nv2\n"))
+        serde_json::from_str(&v.ok_stdin(&["write", "b", "--stdin", "--json"], "# Bee\n\nv2\n"))
             .unwrap();
     assert_eq!(one["text"], "# Bee\n\nv2\n");
     assert_eq!(one["backlinks"], serde_json::json!(["vault/a"]));

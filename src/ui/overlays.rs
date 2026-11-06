@@ -106,6 +106,7 @@ pub(super) fn draw_prompt(
         PromptKind::NewRoot(p) => format!(" new folder in {} ", config::contract_tilde(p)),
         PromptKind::Template => " new note template (\\n for newline) ".to_string(),
         PromptKind::NewNotes(d) => format!(" new notes in {} ", app.store.folder_label(d)),
+        PromptKind::RenameNote(_) => " rename note ".to_string(),
         PromptKind::Export(p) => format!(
             " export {} {} to ",
             p.len(),

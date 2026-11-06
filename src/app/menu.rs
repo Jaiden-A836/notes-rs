@@ -28,6 +28,7 @@ pub enum MenuAction {
     NewNoteTag(String),
     NewFolder(PathBuf),
     RenameFolder(PathBuf),
+    RenameNote(PathBuf),
     DeleteFolder(PathBuf),
     RemoveRoot(usize),
     ToggleFold(usize),
@@ -180,6 +181,7 @@ impl App {
             return if self.filter == Filter::Trash {
                 vec![
                     item("restore", Some('r'), A::RestoreNote(path.clone())),
+                    item("rename…", Some('R'), A::RenameNote(path.clone())),
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("duplicate", Some('y'), A::DuplicateNote(path.clone())),
                     item("delete permanently…", Some('d'), A::PurgeNote(path.clone())),
@@ -188,6 +190,7 @@ impl App {
             } else {
                 vec![
                     item("open in new tab", Some('o'), A::OpenPinned(path.clone())),
+                    item("rename…", Some('R'), A::RenameNote(path.clone())),
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("trash", Some('d'), A::TrashNote(path.clone())),
                     item("copy path", Some('y'), A::CopyPath(path)),
@@ -195,19 +198,20 @@ impl App {
             };
         }
         if self.hits.editor.contains(pos) && !self.tabs.is_empty() {
-            let preview = self.active_tab().is_some_and(|t| t.preview);
+            let live = self.active_tab().is_some_and(|t| t.preview);
+            let reading_only = self.tab_in_trash(self.active);
             let mut items = Vec::new();
-            if !preview {
+            if !reading_only {
                 items.push(item("cut", Some('x'), A::Cut));
                 items.push(item("copy", Some('c'), A::Copy));
                 items.push(item("paste", Some('v'), A::Paste));
                 items.push(item("insert tag…", Some('#'), A::InsertTag));
+                items.push(item(
+                    if live { "source mode" } else { "live preview" },
+                    Some('l'),
+                    A::TogglePreview,
+                ));
             }
-            items.push(item(
-                if preview { "edit" } else { "preview" },
-                Some('l'),
-                A::TogglePreview,
-            ));
             items.push(item("backlinks", Some('b'), A::Backlinks));
             return items;
         }
@@ -288,6 +292,7 @@ impl App {
             A::NewNoteTag(t) => self.new_note_in(None, Some(t)),
             A::NewFolder(d) => self.prompt_new_folder(d),
             A::RenameFolder(d) => self.prompt_rename_folder(d),
+            A::RenameNote(p) => self.prompt_rename_note(p),
             A::DeleteFolder(d) => self.confirm_delete_folder(d),
             A::RemoveRoot(i) => {
                 if self.cfg.roots_fixed {

@@ -5,8 +5,11 @@ use super::*;
 impl App {
     pub(super) fn recompute_popup(&mut self) {
         self.popup = None;
+        if self.tab_in_trash(self.active) {
+            return;
+        }
         let Some(tab) = self.active_tab() else { return };
-        if tab.preview || tab.editor.mode != EditorMode::Insert {
+        if tab.editor.mode != EditorMode::Insert {
             return;
         }
         let cursor = tab.editor.cursor;
@@ -65,11 +68,12 @@ impl App {
             .store
             .notes
             .iter()
-            .filter(|n| n.path != own && n.title != "Untitled")
+            .filter(|n| n.path != own && note::link_key(&n.file_title()) != "untitled")
             .filter_map(|n| {
-                let k = note::link_key(&n.title);
+                let label = n.file_title();
+                let k = note::link_key(&label);
                 (k.contains(&key) && seen.insert(k.clone()))
-                    .then(|| (!k.starts_with(&key), k, n.title.clone()))
+                    .then(|| (!k.starts_with(&key), k, label.into_owned()))
             })
             .collect();
         candidates.sort();

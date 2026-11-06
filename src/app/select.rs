@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::*;
 
 impl App {
-    fn path_at(&self, row: usize) -> Option<PathBuf> {
+    pub(super) fn path_at(&self, row: usize) -> Option<PathBuf> {
         let idx = *self.visible.get(row)?;
         let notes = if self.filter == Filter::Trash {
             &self.store.trash

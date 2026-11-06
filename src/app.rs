@@ -115,6 +115,8 @@ pub enum PromptKind {
     Template,
     /// One title per line, created in this folder.
     NewNotes(PathBuf),
+    /// Rename this note's file. The prompt shows the name without `.md`.
+    RenameNote(PathBuf),
     /// Copy these notes into a directory the user types.
     Export(Vec<PathBuf>),
 }
@@ -550,10 +552,10 @@ impl App {
         if e.cursor == C::Drawn || self.settings.is_some() || self.overlay != Overlay::None {
             return None;
         }
-        let tab = self.active_tab()?;
-        if self.focus != Pane::Editor || tab.preview {
+        if self.focus != Pane::Editor || self.tab_in_trash(self.active) {
             return None;
         }
+        let tab = self.active_tab()?;
         // Vim: the shape follows the mode; emacs: the configured shape.
         let shape = match (self.keys, tab.editor.mode) {
             (EditorKeys::Vim, EditorMode::Insert | EditorMode::Search) => C::Bar,
@@ -667,12 +669,12 @@ impl App {
         self.set_status(StatusKind::Failed, format!("{what} failed: {e}"));
     }
 
-    fn new_editor(&self, text: &str) -> EditorState {
+    fn new_editor(&self, text: &str, live: bool) -> EditorState {
         let mut editor = EditorState::new(Lines::from(text));
         if self.keys == EditorKeys::Emacs {
             editor.mode = EditorMode::Insert;
         }
-        markdown::refresh(&mut editor, self.cfg.editor.highlight);
+        markdown::refresh(&mut editor, self.cfg.editor.highlight, live);
         editor
     }
 

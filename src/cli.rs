@@ -62,7 +62,7 @@ pub enum Cmd {
         #[arg(long)]
         duplicate: bool,
     },
-    /// Replace a note's text with standard input; a changed title renames the file and updates [[links]]
+    /// Replace a note's text with standard input. The file name stays the same.
     Write {
         /// Note id (`root/sub/stem`), path, or unique file stem
         note: String,

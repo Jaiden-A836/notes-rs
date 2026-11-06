@@ -57,7 +57,8 @@ impl App {
         }
 
         let in_editor = self.hits.editor.contains(pos);
-        let preview = self.active_tab().is_some_and(|t| t.preview);
+        let in_preview = self.hits.preview.contains(pos);
+        let reading_only = self.tab_in_trash(self.active);
         if down && self.hits.separator.contains(pos) {
             // The sidebar starts `sidebar_width` columns left of the separator line.
             let start =
@@ -100,12 +101,10 @@ impl App {
                     self.scroll_list(dir * WHEEL_STEP as isize);
                 } else if self.hits.tree.contains(pos) {
                     self.scroll_tree(dir * WHEEL_STEP as isize);
-                } else if in_editor {
-                    if preview {
-                        self.scroll_preview(dir as i32 * WHEEL_STEP as i32);
-                    } else if let Some(t) = self.tabs.get_mut(self.active) {
-                        self.editor_handler.on_event(Event::Mouse(m), &mut t.editor);
-                    }
+                } else if in_preview || (reading_only && in_editor) {
+                    self.scroll_preview(dir as i32 * WHEEL_STEP as i32);
+                } else if in_editor && let Some(t) = self.tabs.get_mut(self.active) {
+                    self.editor_handler.on_event(Event::Mouse(m), &mut t.editor);
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => match self.click_target(pos) {
@@ -177,8 +176,13 @@ impl App {
                     self.focus = Pane::Editor;
                     self.search_active = false;
                     self.popup = None;
-                    if !preview && self.active < self.tabs.len() {
+                    if !reading_only && self.active < self.tabs.len() {
                         self.editor_mouse(m);
+                        // Re-conceal live preview after the cursor moves by click.
+                        if self.tabs[self.active].preview {
+                            let mode = self.cfg.editor.highlight;
+                            markdown::refresh(&mut self.tabs[self.active].editor, mode, true);
+                        }
                         let t = &mut self.tabs[self.active];
                         let cur = t.editor.cursor;
                         let line = t.editor.lines.get(RowIndex::new(cur.row)).cloned();
@@ -210,7 +214,7 @@ impl App {
                 None => {}
             },
             MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
-                if self.focus == Pane::Editor && !preview && !self.tabs.is_empty() =>
+                if self.focus == Pane::Editor && !reading_only && !self.tabs.is_empty() =>
             {
                 self.editor_mouse(m);
             }

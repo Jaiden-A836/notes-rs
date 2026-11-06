@@ -91,7 +91,7 @@ pub const BINDINGS: &[Binding] = &[
         Action::TogglePreview,
         "toggle_preview",
         "ctrl+l",
-        "preview / edit",
+        "live preview",
     ),
     bind(Global, Action::CloseTab, "close_tab", "ctrl+w", "close tab"),
     bind(
@@ -158,6 +158,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(List, "esc", "clear selection (search: then leave)"),
     doc(List, "u", "undo trash"),
     doc(List, "r", "restore (trash)"),
+    doc(List, "R", "rename note"),
     doc(List, "m", "move to folder"),
     doc(List, "y", "duplicate"),
     doc(List, "e", "export"),

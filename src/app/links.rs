@@ -5,17 +5,22 @@ use super::*;
 impl App {
     /// `alt+enter`: open the link under the cursor; without one, show this note's backlinks.
     pub(super) fn follow_link_at_cursor(&mut self) {
-        let Some(tab) = self.active_tab() else { return };
-        let link = (!tab.preview)
-            .then(|| {
-                let cur = tab.editor.cursor;
-                tab.editor
-                    .lines
-                    .get(RowIndex::new(cur.row))
-                    .and_then(|l| markdown::link_at(l, cur.col))
-            })
-            .flatten();
-        let from = tab.path.clone();
+        let reading_only = self.tab_in_trash(self.active);
+        let Some((from, link)) = self.active_tab().map(|tab| {
+            let from = tab.path.clone();
+            let link = (!reading_only)
+                .then(|| {
+                    let cur = tab.editor.cursor;
+                    tab.editor
+                        .lines
+                        .get(RowIndex::new(cur.row))
+                        .and_then(|l| markdown::link_at(l, cur.col))
+                })
+                .flatten();
+            (from, link)
+        }) else {
+            return;
+        };
         match link {
             Some(target) => self.open_link(&target, &from),
             None => self.open_backlinks(from),
@@ -113,7 +118,8 @@ impl App {
             if after == before {
                 continue;
             }
-            Self::set_lines(&mut tab.editor, &after, mode);
+            let live = tab.preview;
+            Self::set_lines(&mut tab.editor, &after, mode, live);
             n += 1;
         }
         if n > 0 {

@@ -108,9 +108,23 @@ fn enter_pins_the_preview_tab() {
     app.select_list(0);
     assert_eq!(app.tabs.len(), 1);
     assert!(!app.tabs[0].pinned);
+    assert!(app.tabs[0].preview);
     app.on_key(key(KeyCode::Enter));
     assert!(app.tabs[0].pinned);
     assert_eq!(app.focus, Pane::Editor);
+    assert!(app.tabs[0].preview);
+}
+
+#[test]
+fn live_preview_stays_editable() {
+    let mut f = fixture(&[("plan.md", "# Plan\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    assert!(app.tabs[0].preview);
+    app.tabs[0].editor.cursor = Index2::new(0, 6);
+    type_str(app, "!");
+    assert_eq!(line(app, 0), "# Plan!");
+    assert!(app.tabs[0].preview);
 }
 
 #[test]
@@ -135,7 +149,7 @@ fn selecting_another_note_replaces_the_preview_tab() {
 }
 
 #[test]
-fn editing_pins_and_autosave_renames_by_title() {
+fn editing_pins_and_autosave_keeps_the_file_name() {
     let mut f = fixture(&[("untitled.md", "# \n")]);
     let app = &mut f.app;
     open_pinned(app, "untitled.md");
@@ -143,8 +157,9 @@ fn editing_pins_and_autosave_renames_by_title() {
     type_str(app, "Groceries");
     assert!(app.tabs[0].dirty && app.tabs[0].pinned);
     app.save_tab(0);
-    assert_eq!(app.tabs[0].path, f.dir.join("groceries.md"));
-    assert!(!f.dir.join("untitled.md").exists());
+    assert_eq!(app.tabs[0].path, f.dir.join("untitled.md"));
+    assert!(f.dir.join("untitled.md").exists());
+    assert_eq!(app.store.notes[0].file_title(), "untitled");
 }
 
 #[test]
@@ -160,7 +175,7 @@ fn trash_after_title_change_uses_the_renamed_path() {
     app.on_key(key(KeyCode::Char('y')));
     assert!(app.store.notes.is_empty());
     assert_eq!(app.store.trash.len(), 1);
-    assert!(f.dir.join(".Trash/groceries.md").exists());
+    assert!(f.dir.join(".Trash/untitled.md").exists());
     assert!(app.tabs.is_empty());
 }
 
@@ -291,25 +306,23 @@ fn alt_period_switches_tabs_from_the_editor() {
 }
 
 #[test]
-fn link_popup_completes_titles() {
+fn link_popup_completes_file_names() {
     let mut f = fixture(&[("a.md", "# A\n\n"), ("plan.md", "# Weekly plan\n")]);
     let app = &mut f.app;
     open_pinned(app, "a.md");
     app.tabs[0].editor.cursor = Index2::new(1, 0);
-    type_str(app, "[[wee");
+    type_str(app, "[[pl");
     assert_eq!(
         app.popup.as_ref().map(|p| p.candidates.clone()),
-        Some(vec!["Weekly plan".to_string()])
+        Some(vec!["plan".to_string()])
     );
     app.on_key(key(KeyCode::Tab));
-    assert_eq!(line(app, 1), "[[Weekly plan]]");
+    assert_eq!(line(app, 1), "[[plan]]");
     assert!(app.popup.is_none());
-    assert_eq!(app.tabs[0].editor.cursor, Index2::new(1, 15));
+    assert_eq!(app.tabs[0].editor.cursor, Index2::new(1, 8));
     // Moving back into the finished link must not reopen the popup.
-    for _ in 0..10 {
-        app.on_key(key(KeyCode::Left));
-    }
-    assert_eq!(app.tabs[0].editor.cursor, Index2::new(1, 5));
+    app.tabs[0].editor.cursor = Index2::new(1, 5);
+    app.after_edit();
     assert!(app.popup.is_none());
 }
 
@@ -337,7 +350,7 @@ fn alt_enter_follows_a_link_and_creates_a_missing_one() {
 }
 
 #[test]
-fn title_change_rewrites_links_in_other_notes() {
+fn renaming_from_the_list_changes_the_file_and_links() {
     let mut f = fixture(&[
         ("b.md", "# B\n"),
         ("a.md", "# A\n\n[[B]]\n"),
@@ -348,25 +361,31 @@ fn title_change_rewrites_links_in_other_notes() {
     open_pinned(app, "c.md");
     app.tabs[app.active].editor.cursor = Index2::new(0, 3);
     type_str(app, "x");
-    open_pinned(app, "b.md");
-    app.tabs[app.active].editor.cursor = Index2::new(0, 3);
-    type_str(app, "ee");
-    app.save_tab(app.active);
-    assert_eq!(app.tabs[app.active].path, f.dir.join("bee.md"));
-    assert_eq!(fs::read_to_string(&a).unwrap(), "# A\n\n[[Bee]]\n");
+    app.focus = Pane::List;
+    let b = app
+        .visible
+        .iter()
+        .position(|&i| app.store.notes[i].path.ends_with("b.md"))
+        .unwrap();
+    app.select_list(b);
+    app.on_key(key(KeyCode::Char('R')));
+    let Overlay::Prompt(PromptKind::RenameNote(path)) = app.overlay.clone() else {
+        panic!("rename prompt");
+    };
+    assert_eq!(app.prompt.lines.to_string(), "b");
+    app.prompt = single_line("bee.md");
+    app.submit_prompt(PromptKind::RenameNote(path));
+    assert!(f.dir.join("bee.md").exists());
+    assert!(!f.dir.join("b.md").exists());
+    assert_eq!(fs::read_to_string(&a).unwrap(), "# A\n\n[[bee]]\n");
     let ct = app.tabs.iter().find(|t| t.path == c).unwrap();
     assert!(ct.dirty);
-    assert_eq!(ct.editor.lines.to_string(), "# Cx\n\n[[Bee]]\n");
+    assert_eq!(ct.editor.lines.to_string(), "# Cx\n\n[[bee]]\n");
     assert_eq!(fs::read_to_string(&c).unwrap(), "# C\n\n[[b]]\n");
-    let b_idx = app.store.resolve_link("Bee").unwrap();
-    assert_eq!(app.store.backlinks(b_idx).len(), 1);
-    assert!(
-        app.status
-            .as_ref()
-            .unwrap()
-            .text
-            .contains("updated links in 2")
-    );
+    let b_idx = app.store.resolve_link("bee").unwrap();
+    assert_eq!(app.store.notes[b_idx].file_title(), "bee");
+    assert_eq!(app.store.backlinks(b_idx).len(), 2);
+    assert!(app.status.as_ref().unwrap().text.contains("renamed to bee"));
 }
 
 #[test]

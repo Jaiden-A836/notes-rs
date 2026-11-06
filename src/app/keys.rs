@@ -18,10 +18,8 @@ impl App {
                         .on_paste_event(text, &mut self.picker_query);
                     self.refilter_picker();
                 }
-                Overlay::None if self.focus == Pane::Editor => {
-                    if let Some(t) = self.tabs.get_mut(self.active)
-                        && !t.preview
-                    {
+                Overlay::None if self.focus == Pane::Editor && !self.tab_in_trash(self.active) => {
+                    if let Some(t) = self.tabs.get_mut(self.active) {
                         self.editor_handler.on_paste_event(text, &mut t.editor);
                         self.after_edit();
                         self.recompute_popup();
@@ -211,22 +209,22 @@ impl App {
     }
 
     pub(super) fn editor_key(&mut self, k: KeyEvent) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        if self.tabs.get(self.active).is_none() {
             if k.code == KeyCode::Esc {
                 self.focus = Pane::List;
             }
             return;
-        };
+        }
         if k.code == KeyCode::Enter && k.modifiers == KeyModifiers::ALT {
             self.follow_link_at_cursor();
             return;
         }
-        if tab.preview {
+        if self.tab_in_trash(self.active) {
             self.preview_key(k);
             return;
         }
         if k.code == KeyCode::Esc {
-            let mode = tab.editor.mode;
+            let mode = self.tabs[self.active].editor.mode;
             match self.keys {
                 EditorKeys::Emacs if mode == EditorMode::Search => {
                     let cancel = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
@@ -242,7 +240,7 @@ impl App {
             }
             return;
         }
-        let insert = tab.editor.mode == EditorMode::Insert;
+        let insert = self.tabs[self.active].editor.mode == EditorMode::Insert;
         let plain = k.modifiers.is_empty();
         if insert && plain && k.code == KeyCode::Enter && self.continue_list() {
             return;
@@ -310,10 +308,13 @@ impl App {
     /// `Tab` / `Shift+Tab` on a list item: nest / un-nest by two spaces.
     /// Returns `false` when the cursor line is not a list item.
     fn indent_list(&mut self, deeper: bool) -> bool {
+        if self.tab_in_trash(self.active) {
+            return false;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return false;
         };
-        if tab.preview || tab.editor.mode != EditorMode::Insert {
+        if tab.editor.mode != EditorMode::Insert {
             return false;
         }
         let row = tab.editor.cursor.row;
@@ -436,6 +437,11 @@ impl App {
             KeyCode::Char('d') => self.confirm_delete_selected(),
             KeyCode::Char('u') => self.undo_trash(),
             KeyCode::Char('r') => self.restore_selected(),
+            KeyCode::Char('R') => {
+                if let Some(path) = self.path_at(self.list_sel) {
+                    self.prompt_rename_note(path);
+                }
+            }
             KeyCode::Char('m') => self.open_picker(),
             KeyCode::Char('y') => self.duplicate_current(),
             KeyCode::Char('e') => self.export_current(),

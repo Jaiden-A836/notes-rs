@@ -338,6 +338,8 @@ pub struct Hits {
     /// Selection-bar actions, present only while notes are selected.
     pub batch_ops: Vec<(BatchOp, Rect)>,
     pub editor: Rect,
+    /// Live rendered markdown pane (empty when live preview is off).
+    pub preview: Rect,
     pub popup_rows: Vec<Rect>,
     pub sidebar_toggle: Rect,
     pub settings_sections: Vec<Rect>,

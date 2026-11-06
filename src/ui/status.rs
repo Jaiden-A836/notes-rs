@@ -123,7 +123,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits)
         if app.tab_in_trash(app.active) {
             right.push(seg("read-only", dim_s));
         } else if tab.preview {
-            right.push(seg("preview · ctrl+l edit", dim_s).shrink(3, vec!["preview".into()]));
+            right.push(seg("live · ctrl+l raw", dim_s).shrink(3, vec!["live".into()]));
         } else {
             let (mode, short) = match app.keys {
                 EditorKeys::Emacs => ("emacs".to_string(), "emacs".to_string()),

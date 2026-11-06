@@ -13,6 +13,7 @@ use crate::ui::theme::{
 };
 
 /// Styles for one highlight mode; `highlights` never builds a `Style` itself.
+#[derive(Clone, Copy)]
 pub struct Scheme {
     pub h1: Style,
     pub h2: Style,
@@ -23,6 +24,8 @@ pub struct Scheme {
     pub quote: Style,
     pub task: Style,
     pub dim: Style,
+    /// Markdown chrome hidden on inactive live-preview lines.
+    pub conceal: Style,
     /// `==highlight==` marker.
     pub mark: Style,
     /// `~~struck~~` text.
@@ -33,6 +36,11 @@ pub struct Scheme {
 }
 
 impl Scheme {
+    /// Invisible chrome: terminal hidden attribute + background fg as a fallback.
+    fn conceal_style() -> Style {
+        Style::new().fg(background()).add_modifier(Modifier::HIDDEN)
+    }
+
     pub fn mono() -> Scheme {
         let dim = Style::new().fg(muted());
         let bold = Style::new().add_modifier(Modifier::BOLD);
@@ -46,6 +54,7 @@ impl Scheme {
             quote: Style::new().add_modifier(Modifier::ITALIC),
             task: dim,
             dim,
+            conceal: Self::conceal_style(),
             mark: Style::new().add_modifier(Modifier::REVERSED),
             strike: Style::new().add_modifier(Modifier::CROSSED_OUT),
             comment: dim.add_modifier(Modifier::ITALIC),
@@ -66,6 +75,7 @@ impl Scheme {
             quote: dim.add_modifier(Modifier::ITALIC),
             task: accent,
             dim,
+            conceal: Self::conceal_style(),
             mark: Style::new().fg(background()).bg(warn()),
             strike: dim.add_modifier(Modifier::CROSSED_OUT),
             comment: dim.add_modifier(Modifier::ITALIC),
@@ -77,6 +87,19 @@ impl Scheme {
         match m {
             config::Highlight::Color => Scheme::color(),
             config::Highlight::Mono => Scheme::mono(),
+        }
+    }
+
+    /// Obsidian-style live preview: hide chrome on lines that are not focused.
+    fn for_live_line(self, focused: bool) -> Scheme {
+        if focused {
+            self
+        } else {
+            Scheme {
+                dim: self.conceal,
+                comment: self.conceal,
+                ..self
+            }
         }
     }
 }
@@ -425,8 +448,10 @@ fn line_starts_with(line: &[char], prefix: &str) -> bool {
 }
 
 /// Compute highlights for the whole buffer.
-pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
-    let dim_s = sc.dim;
+///
+/// When `focus_row` is `Some`, Obsidian-style live preview hides markdown chrome on every
+/// line except that row (the line under the cursor stays fully editable source).
+pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<Highlight> {
     let mut out = Vec::new();
     let mut in_fence = false;
     let mut callout: Option<Style> = None;
@@ -437,6 +462,9 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
             callout = None;
             continue;
         }
+        let focused = focus_row.is_none_or(|r| r == row);
+        let sc = sc.for_live_line(focused);
+        let dim_s = sc.dim;
         let mut s = Sink { row, out: &mut out };
         if line_starts_with(line, "```") {
             s.push(0, n - 1, dim_s);
@@ -448,11 +476,11 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
             s.push(0, n - 1, sc.code);
             continue;
         }
-        // Headings: `#`s dim, text by level.
+        // Headings: `#`s dim/hidden, text by level.
         let hashes = line.iter().take_while(|c| **c == '#').count();
         if (1..=6).contains(&hashes) && line.get(hashes) == Some(&' ') {
             s.push(0, hashes, dim_s);
-            inline(line, hashes + 1, line.len(), &mut s, sc);
+            inline(line, hashes + 1, line.len(), &mut s, &sc);
             let style = match hashes {
                 1 => sc.h1,
                 2 => sc.h2,
@@ -475,7 +503,7 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
                 s.push(indent, indent, title_style);
                 if head.title < n {
                     s.push(head.bracket, head.chrome_end, dim_s);
-                    inline(line, head.title, n, &mut s, sc);
+                    inline(line, head.title, n, &mut s, &sc);
                     s.push(head.title, n - 1, title_style);
                 } else {
                     s.push(head.bracket, n - 1, title_style);
@@ -484,14 +512,14 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
             }
             if let Some(body) = callout {
                 s.push(indent, indent, body.add_modifier(Modifier::BOLD));
-                inline(line, indent + 1, n, &mut s, sc);
+                inline(line, indent + 1, n, &mut s, &sc);
                 if indent + 1 < n {
                     s.push(indent + 1, n - 1, body);
                 }
                 continue;
             }
             s.push(indent, indent, dim_s);
-            inline(line, indent + 1, n, &mut s, sc);
+            inline(line, indent + 1, n, &mut s, &sc);
             if indent + 1 < n {
                 s.push(indent + 1, n - 1, sc.quote);
             }
@@ -511,10 +539,10 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
                 }
                 None => s.push(indent, item.text_start.saturating_sub(1), dim_s),
             }
-            inline(line, item.text_start, n, &mut s, sc);
+            inline(line, item.text_start, n, &mut s, &sc);
             continue;
         }
-        inline(line, 0, n, &mut s, sc);
+        inline(line, 0, n, &mut s, &sc);
         // First line without `#` is still the title.
         if row == 0 {
             s.push(0, n - 1, sc.h1);
@@ -523,8 +551,10 @@ pub fn highlights(lines: &Lines, sc: &Scheme) -> Vec<Highlight> {
     out
 }
 
-pub fn refresh(editor: &mut EditorState, mode: config::Highlight) {
-    editor.highlights = highlights(&editor.lines, &Scheme::for_mode(mode));
+/// Refresh editor highlights. `live` enables Obsidian-style chrome concealment away from the cursor.
+pub fn refresh(editor: &mut EditorState, mode: config::Highlight, live: bool) {
+    let focus = live.then_some(editor.cursor.row);
+    editor.highlights = highlights(&editor.lines, &Scheme::for_mode(mode), focus);
 }
 
 /// Reading-view source. Callouts become GitHub alerts, `==marks==` become bold,
@@ -773,7 +803,7 @@ mod tests {
     #[test]
     fn highlights_mark_headings_tags_and_done_tasks() {
         let lines = Lines::from("# Title #tag\n- [x] done\n");
-        let hl = highlights(&lines, &Scheme::mono());
+        let hl = highlights(&lines, &Scheme::mono(), None);
         let at = |row, start, end| {
             hl.iter()
                 .find(|h| h.start == Index2::new(row, start) && h.end == Index2::new(row, end))
@@ -807,7 +837,7 @@ mod tests {
     #[test]
     fn highlights_underline_wikilinks() {
         let lines = Lines::from("see [[B]]\n");
-        let hl = highlights(&lines, &Scheme::mono());
+        let hl = highlights(&lines, &Scheme::mono(), None);
         let at = |start, end| {
             hl.iter()
                 .find(|h| h.start == Index2::new(0, start) && h.end == Index2::new(0, end))
@@ -821,7 +851,7 @@ mod tests {
     #[test]
     fn color_scheme_uses_theme_tokens() {
         let lines = Lines::from("# T `c` #x [[L]]\n- [ ] t\n");
-        let hl = highlights(&lines, &Scheme::color());
+        let hl = highlights(&lines, &Scheme::color(), None);
         let at = |row, start, end| {
             hl.iter()
                 .find(|h| h.start == Index2::new(row, start) && h.end == Index2::new(row, end))
@@ -842,7 +872,7 @@ mod tests {
     #[test]
     fn fenced_code_body_is_code_style() {
         let lines = Lines::from("```\nx\n```\n");
-        let hl = highlights(&lines, &Scheme::color());
+        let hl = highlights(&lines, &Scheme::color(), None);
         let body = hl
             .iter()
             .find(|h| h.start == Index2::new(1, 0))
@@ -853,7 +883,7 @@ mod tests {
     #[test]
     fn highlights_mark_obsidian_inline_syntax() {
         let lines = Lines::from("==hot== ~~old~~ %%no%% [[Plan|today]]\n");
-        let hl = highlights(&lines, &Scheme::color());
+        let hl = highlights(&lines, &Scheme::color(), None);
         let at = |start, end| {
             hl.iter()
                 .find(|h| h.start == Index2::new(0, start) && h.end == Index2::new(0, end))
@@ -874,7 +904,7 @@ mod tests {
     #[test]
     fn highlights_color_callouts_and_their_body() {
         let lines = Lines::from("> [!warning] Careful\n> mind the edge\nplain\n");
-        let hl = highlights(&lines, &Scheme::color());
+        let hl = highlights(&lines, &Scheme::color(), None);
         let row = |row, start| {
             hl.iter()
                 .find(|h| h.start == Index2::new(row, start))
@@ -885,6 +915,24 @@ mod tests {
         assert!(row(0, 13).style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(row(1, 1).style.fg, Some(warn()));
         assert!(hl.iter().all(|h| h.start.row != 2));
+    }
+
+    #[test]
+    fn live_preview_conceals_chrome_away_from_cursor() {
+        let lines = Lines::from("# Title\n**bold**\n");
+        let sc = Scheme::color();
+        let hl = highlights(&lines, &sc, Some(1));
+        let hash = hl
+            .iter()
+            .find(|h| h.start == Index2::new(0, 0) && h.end == Index2::new(0, 1))
+            .expect("heading hashes");
+        assert!(hash.style.add_modifier.contains(Modifier::HIDDEN));
+        let stars = hl
+            .iter()
+            .find(|h| h.start == Index2::new(1, 0) && h.end == Index2::new(1, 1))
+            .expect("bold markers on focused line");
+        assert!(!stars.style.add_modifier.contains(Modifier::HIDDEN));
+        assert_eq!(stars.style.fg, Some(muted()));
     }
 
     #[test]

@@ -139,6 +139,10 @@ fn free_dir(parent: &Path, name: &str) -> PathBuf {
     }
 }
 
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 fn stem_of(path: &Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
@@ -283,7 +287,7 @@ impl Store {
             .to_path_buf();
         if note.path.exists() && mtime(&note.path)? != note.modified {
             let stamp = chrono::Local::now().format("%Y-%m-%dT%H-%M-%S");
-            let stem = format!("{} (conflict {stamp})", slug_of(&title_of(new_text)));
+            let stem = format!("{} (conflict {stamp})", stem_of(&note.path));
             let target = free_path(&dir, &stem, None);
             write_atomic(&target, new_text)?;
             let conflict = load_note(root, &target)?;
@@ -292,23 +296,52 @@ impl Store {
             return Ok(SaveOutcome::Conflict(target));
         }
 
-        let old_path = note.path.clone();
+        let path = note.path.clone();
         let created = note.created;
-        let target = free_path(&dir, &slug_of(&title_of(new_text)), Some(&old_path));
-        write_atomic(&target, new_text)?;
-        // The store follows the new file before the old one is removed, so a failed removal
-        // leaves a stale duplicate on disk rather than a store that keeps re-renaming.
+        write_atomic(&path, new_text)?;
         self.notes[idx] = Note::from_text(
             root,
-            target.clone(),
+            path.clone(),
             new_text.to_string(),
-            mtime(&target)?,
+            mtime(&path)?,
             created,
         );
-        if target != old_path && old_path.exists() {
-            fs::remove_file(&old_path)?;
-        }
         Ok(SaveOutcome::Saved)
+    }
+
+    /// Rename the note at `path` to `name`. A trailing `.md` is ignored. The heading
+    /// inside the file is left alone.
+    pub fn rename_path(&mut self, path: &Path, name: &str) -> Result<PathBuf> {
+        let stem = note::note_name(name).context("invalid note name")?;
+        let in_notes = self.notes.iter().position(|n| n.path == path);
+        let idx = in_notes
+            .or_else(|| self.trash.iter().position(|n| n.path == path))
+            .context("no such note")?;
+        let note = if in_notes.is_some() {
+            &self.notes[idx]
+        } else {
+            &self.trash[idx]
+        };
+        let dir = note.path.parent().context("note has no parent")?;
+        let target = dir.join(format!("{stem}.md"));
+        if target == note.path {
+            return Ok(target);
+        }
+        if target.exists() && !same_file(&target, &note.path) {
+            anyhow::bail!("a note named {stem} already exists");
+        }
+        let old = note.path.clone();
+        let root = note.root;
+        let text = note.text.clone();
+        let created = note.created;
+        fs::rename(&old, &target)?;
+        let renamed = Note::from_text(root, target.clone(), text, mtime(&target)?, created);
+        if in_notes.is_some() {
+            self.notes[idx] = renamed;
+        } else {
+            self.trash[idx] = renamed;
+        }
+        Ok(target)
     }
 
     /// Create a templated note in `dir` (must be inside a root), insert at index 0.
@@ -339,10 +372,17 @@ impl Store {
         format!("{}/{}", root.name, rel.with_extension("").display())
     }
 
-    /// Note index a `[[target]]` points to: title match (case-insensitive, trimmed) wins,
-    /// else a file stem equal to `slug_of(target)`. Most recently modified first (`notes` order).
+    /// Note index a `[[target]]` points to. The file name wins, then the heading,
+    /// then a slug of the target. Most recently modified first (`notes` order).
     pub fn resolve_link(&self, target: &str) -> Option<usize> {
         let key = link_key(target);
+        if let Some(i) = self
+            .notes
+            .iter()
+            .position(|n| link_key(&stem_of(&n.path)) == key)
+        {
+            return Some(i);
+        }
         if let Some(i) = self.notes.iter().position(|n| link_key(&n.title) == key) {
             return Some(i);
         }
@@ -761,32 +801,39 @@ mod tests {
     }
 
     #[test]
-    fn save_renames_on_title_change_and_avoids_collisions() {
+    fn save_keeps_the_file_when_the_heading_changes() {
         let dir = temp_dir();
         fs::write(dir.join("taken.md"), "# Taken\n").unwrap();
         let mut store = load(&dir);
         let idx = store.create(&dir, "# ").unwrap();
-        assert_eq!(fs::read_to_string(dir.join("untitled.md")).unwrap(), "# ");
-
         assert_eq!(store.save(idx, "# Taken\nnew").unwrap(), SaveOutcome::Saved);
-        assert!(!dir.join("untitled.md").exists());
-        assert_eq!(store.notes[idx].path, dir.join("taken-2.md"));
+        assert_eq!(store.notes[idx].path, dir.join("untitled.md"));
+        assert_eq!(store.notes[idx].title, "Taken");
         assert_eq!(
             fs::read_to_string(dir.join("taken.md")).unwrap(),
             "# Taken\n"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
-        // Saving again with the same title keeps the same file.
-        assert_eq!(
-            store.save(idx, "# Taken\nnewer").unwrap(),
-            SaveOutcome::Saved
-        );
-        assert_eq!(store.notes[idx].path, dir.join("taken-2.md"));
-        assert!(
-            !fs::read_dir(&dir)
-                .unwrap()
-                .any(|e| { e.unwrap().file_name().to_string_lossy().starts_with('.') })
-        );
+    #[test]
+    fn rename_path_sets_the_file_name_and_rejects_collisions() {
+        let dir = temp_dir();
+        fs::write(dir.join("taken.md"), "# Taken\n").unwrap();
+        fs::write(dir.join("note.md"), "# Inside\n").unwrap();
+        let mut store = load(&dir);
+        let idx = store
+            .notes
+            .iter()
+            .position(|n| n.path.ends_with("note.md"))
+            .unwrap();
+        let path = store.notes[idx].path.clone();
+        assert!(store.rename_path(&path, "taken.md").is_err());
+        let renamed = store.rename_path(&path, " Shopping List.md ").unwrap();
+        assert_eq!(renamed, dir.join("Shopping List.md"));
+        assert_eq!(store.notes[idx].file_title(), "Shopping List");
+        assert_eq!(fs::read_to_string(&renamed).unwrap(), "# Inside\n");
+        assert!(store.rename_path(&renamed, ".").is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 

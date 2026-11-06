@@ -128,6 +128,41 @@ pub fn with_title(template: &str, title: &str) -> String {
     out
 }
 
+/// Name typed in the sidebar: trim, drop one trailing `.md`. `None` when it is
+/// empty, hidden, or not a single file name.
+pub fn note_name(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    let name = strip_md_suffix(trimmed).trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.starts_with('.')
+        || name.contains(['/', '\\', '\0'])
+    {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
+fn strip_md_suffix(name: &str) -> &str {
+    let mut chars = name.char_indices().rev();
+    let Some((_, last)) = chars.next() else {
+        return name;
+    };
+    let Some((_, mid)) = chars.next() else {
+        return name;
+    };
+    let Some((dot, first)) = chars.next() else {
+        return name;
+    };
+    if first == '.' && mid.eq_ignore_ascii_case(&'m') && last.eq_ignore_ascii_case(&'d') {
+        &name[..dot]
+    } else {
+        name
+    }
+}
+
 /// Lowercase filename stem: runs of non-alphanumerics collapse to `-`, trimmed, ≤80 chars.
 pub fn slug_of(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
@@ -354,6 +389,14 @@ mod tests {
 
     #[test]
     fn slug_normalizes() {
+        assert_eq!(
+            note_name(" Shopping List.md ").as_deref(),
+            Some("Shopping List")
+        );
+        assert_eq!(note_name("note.MD").as_deref(), Some("note"));
+        assert_eq!(note_name("a/b"), None);
+        assert_eq!(note_name(".hidden"), None);
+        assert_eq!(note_name("  "), None);
         assert_eq!(slug_of("Sprint plan"), "sprint-plan");
         assert_eq!(slug_of("  Hello,   World! "), "hello-world");
         assert_eq!(slug_of("Привет мир"), "привет-мир");

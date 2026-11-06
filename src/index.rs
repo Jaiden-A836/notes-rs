@@ -168,7 +168,7 @@ pub fn visible(notes: &[Note], filter: &Filter, query: &str, matcher: &mut Match
     let mut scored: Vec<(u32, usize)> = idx
         .into_iter()
         .filter_map(|i| {
-            let hay = format!("{}\n{}", notes[i].title, notes[i].text);
+            let hay = format!("{}\n{}", notes[i].file_title(), notes[i].text);
             pattern
                 .score(Utf32Str::new(&hay, &mut buf), matcher)
                 .map(|s| (s, i))
