@@ -24,6 +24,8 @@ pub enum MenuAction {
     RestoreNote(PathBuf),
     PurgeNote(PathBuf),
     CopyPath(PathBuf),
+    /// Copy the full body of each note (open-tab buffer when present).
+    CopyNotes(Vec<PathBuf>),
     NewNoteIn(Option<PathBuf>),
     NewNoteTag(String),
     NewFolder(PathBuf),
@@ -173,9 +175,14 @@ impl App {
                     item(&format!("move {n}"), Some('m'), A::MoveSelected),
                     item(&format!("duplicate {n}"), Some('y'), A::DuplicateSelected),
                     item(&format!("export {n}"), Some('e'), A::ExportSelected),
+                    item(
+                        &format!("copy {n}"),
+                        Some('c'),
+                        A::CopyNotes(self.selected_in_order()),
+                    ),
                     item(&delete, Some('d'), A::TrashSelected),
                 ];
-                items.push(item("clear selection", Some('c'), A::ClearSelection));
+                items.push(item("clear selection", None, A::ClearSelection));
                 return items;
             }
             return if self.filter == Filter::Trash {
@@ -185,7 +192,8 @@ impl App {
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("duplicate", Some('y'), A::DuplicateNote(path.clone())),
                     item("delete permanently…", Some('d'), A::PurgeNote(path.clone())),
-                    item("copy path", Some('c'), A::CopyPath(path)),
+                    item("copy", Some('c'), A::CopyNotes(vec![path.clone()])),
+                    item("copy path", Some('y'), A::CopyPath(path)),
                 ]
             } else {
                 vec![
@@ -193,6 +201,7 @@ impl App {
                     item("rename…", Some('R'), A::RenameNote(path.clone())),
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("trash", Some('d'), A::TrashNote(path.clone())),
+                    item("copy", Some('c'), A::CopyNotes(vec![path.clone()])),
                     item("copy path", Some('y'), A::CopyPath(path)),
                 ]
             };
@@ -288,6 +297,7 @@ impl App {
             }
             A::PurgeNote(p) => self.overlay = Overlay::Confirm(ConfirmAction::Purge(p)),
             A::CopyPath(p) => self.copy_to_clipboard(&p.display().to_string()),
+            A::CopyNotes(paths) => self.copy_notes_contents(&paths),
             A::NewNoteIn(d) => self.new_note_in(d, None),
             A::NewNoteTag(t) => self.new_note_in(None, Some(t)),
             A::NewFolder(d) => self.prompt_new_folder(d),

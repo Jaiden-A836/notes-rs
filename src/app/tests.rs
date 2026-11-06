@@ -893,8 +893,21 @@ fn ctrl_c_copies_and_does_not_quit() {
     app.focus = Pane::List;
     app.on_key(ctrl('c'));
     assert!(!app.quit);
+    assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
     app.on_key(ctrl('q'));
     assert!(app.quit);
+}
+
+#[test]
+fn list_ctrl_c_and_menu_copy_note_contents() {
+    let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
+    let app = &mut f.app;
+    app.focus = Pane::List;
+    app.list_sel = list_index(app, "plan.md");
+    app.on_key(ctrl('c'));
+    assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
+    app.run_menu(menu::MenuAction::CopyNotes(vec![note_path(app, "plan.md")]));
+    assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
 }
 
 #[test]

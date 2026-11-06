@@ -464,18 +464,28 @@ impl App {
             self.editor_clipboard(menu::MenuAction::Copy);
             return;
         }
-        let titles: Vec<String> = self
-            .paths_or_cursor()
-            .iter()
-            .filter_map(|p| {
-                self.note_by_path(p)
-                    .map(|(n, _)| n.file_title().into_owned())
-            })
-            .collect();
-        if titles.is_empty() {
+        let paths = self.paths_or_cursor();
+        self.copy_notes_contents(&paths);
+    }
+
+    /// Clipboard text for a note: open-tab buffer when present, else the store body.
+    pub(super) fn note_contents(&self, path: &Path) -> Option<String> {
+        if let Some(tab) = self.tabs.iter().find(|t| t.path == path) {
+            return Some(tab.editor.lines.to_string());
+        }
+        self.note_by_path(path).map(|(n, _)| n.text.clone())
+    }
+
+    pub(super) fn copy_notes_contents(&mut self, paths: &[PathBuf]) {
+        let bodies: Vec<String> = paths.iter().filter_map(|p| self.note_contents(p)).collect();
+        if bodies.is_empty() {
             return;
         }
-        self.copy_to_clipboard(&titles.join("\n"));
+        let text = bodies.join("\n\n");
+        self.copy_to_clipboard(&text);
+        if bodies.len() == 1 {
+            self.set_status(StatusKind::Info, "note copied".into());
+        }
     }
 
     fn cut_action(&mut self) {
