@@ -91,7 +91,7 @@ impl App {
                     Some('p'),
                     A::TogglePin(i),
                 ),
-                item("copy path", Some('y'), A::CopyPath(tab.path.clone())),
+                item("copy file path", Some('y'), A::CopyPath(tab.path.clone())),
             ];
         }
         if let Some(i) = self.hits.tree_rows.iter().position(|r| r.contains(pos)) {
@@ -176,7 +176,7 @@ impl App {
                     item(&format!("duplicate {n}"), Some('y'), A::DuplicateSelected),
                     item(&format!("export {n}"), Some('e'), A::ExportSelected),
                     item(
-                        &format!("copy {n}"),
+                        &format!("copy {n} notes' contents"),
                         Some('c'),
                         A::CopyNotes(self.selected_in_order()),
                     ),
@@ -192,8 +192,12 @@ impl App {
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("duplicate", Some('y'), A::DuplicateNote(path.clone())),
                     item("delete permanently…", Some('d'), A::PurgeNote(path.clone())),
-                    item("copy", Some('c'), A::CopyNotes(vec![path.clone()])),
-                    item("copy path", Some('y'), A::CopyPath(path)),
+                    item(
+                        "copy note contents",
+                        Some('c'),
+                        A::CopyNotes(vec![path.clone()]),
+                    ),
+                    item("copy file path", Some('y'), A::CopyPath(path)),
                 ]
             } else {
                 vec![
@@ -201,8 +205,12 @@ impl App {
                     item("rename…", Some('R'), A::RenameNote(path.clone())),
                     item("move to folder…", Some('m'), A::MoveNote(path.clone())),
                     item("trash", Some('d'), A::TrashNote(path.clone())),
-                    item("copy", Some('c'), A::CopyNotes(vec![path.clone()])),
-                    item("copy path", Some('y'), A::CopyPath(path)),
+                    item(
+                        "copy note contents",
+                        Some('c'),
+                        A::CopyNotes(vec![path.clone()]),
+                    ),
+                    item("copy file path", Some('y'), A::CopyPath(path)),
                 ]
             };
         }
