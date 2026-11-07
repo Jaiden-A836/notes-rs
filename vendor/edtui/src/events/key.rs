@@ -794,9 +794,11 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
             KeyEventRegister::n(vec![KeyInput::shift('V')]),
             SelectLine.into(),
         ),
-        // Undo
+        // Undo (u / ctrl+z); redo (ctrl+r)
         (KeyEventRegister::n(vec![KeyInput::new('u')]), Undo.into()),
-        // Redo
+        (KeyEventRegister::n(vec![KeyInput::ctrl('z')]), Undo.into()),
+        (KeyEventRegister::i(vec![KeyInput::ctrl('z')]), Undo.into()),
+        (KeyEventRegister::v(vec![KeyInput::ctrl('z')]), Undo.into()),
         (KeyEventRegister::n(vec![KeyInput::ctrl('r')]), Redo.into()),
         // Repeat the last change
         (
@@ -1001,6 +1003,7 @@ fn emacs_keybindings() -> HashMap<KeyEventRegister, Action> {
             DeleteWordBackward(1).into(),
         ),
         (KeyEventRegister::i(vec![KeyInput::ctrl('u')]), Undo.into()),
+        (KeyEventRegister::i(vec![KeyInput::ctrl('z')]), Undo.into()),
         (KeyEventRegister::i(vec![KeyInput::ctrl('r')]), Redo.into()),
         (KeyEventRegister::i(vec![KeyInput::ctrl('y')]), Paste.into()),
         #[cfg(feature = "system-editor")]

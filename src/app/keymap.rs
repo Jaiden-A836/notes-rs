@@ -187,6 +187,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(Tree, "N / R / D", "new / rename / delete folder"),
     doc(Tree, "h / l", "list ← · filter → list"),
     doc(Editor, "ctrl+c", "copy the whole note, or the selection"),
+    doc(Editor, "ctrl+z", "undo"),
     doc(Editor, "esc", "back to list"),
     doc(Editor, "#… tab", "complete tag"),
     doc(Editor, "[[… tab", "complete link"),

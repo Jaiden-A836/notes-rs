@@ -180,13 +180,13 @@ impl App {
                 let scheme: &[(&str, &str)] = match self.keys {
                     EditorKeys::Emacs => &[
                         ("find in note", "ctrl+s"),
-                        ("undo / redo", "ctrl+u / ctrl+r"),
+                        ("undo / redo", "ctrl+z · ctrl+u / ctrl+r"),
                         ("word back / forward", "alt+b / alt+f"),
                     ],
                     EditorKeys::Vim => &[
                         ("insert", "i a I A o O"),
                         ("normal · then back to list", "esc"),
-                        ("undo / redo / repeat", "u · ctrl+r · ."),
+                        ("undo / redo / repeat", "ctrl+z · u · ctrl+r · ."),
                         ("search", "/ n N"),
                     ],
                 };

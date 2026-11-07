@@ -128,6 +128,18 @@ fn live_preview_stays_editable() {
 }
 
 #[test]
+fn ctrl_z_undoes_editor_edits() {
+    let mut f = fixture(&[("plan.md", "# Plan\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    app.tabs[0].editor.cursor = Index2::new(0, 6);
+    type_str(app, "!");
+    assert_eq!(line(app, 0), "# Plan!");
+    app.on_key(ctrl('z'));
+    assert_eq!(line(app, 0), "# Plan");
+}
+
+#[test]
 fn ctrl_c_in_the_editor_copies_the_whole_note() {
     let mut f = fixture(&[("sprint-plan.md", "# Weekly plan\nbody line\n")]);
     let app = &mut f.app;
