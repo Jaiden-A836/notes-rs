@@ -157,6 +157,7 @@ impl ViewState {
         height: usize,
         cursor_row: usize,
         lines: &Lines,
+        nowrap_rows: &[bool],
     ) -> usize {
         // scroll up
         if cursor_row < self.viewport.y {
@@ -164,7 +165,7 @@ impl ViewState {
         }
 
         // scroll down
-        self.scroll_down(lines, width, height, cursor_row);
+        self.scroll_down(lines, width, height, cursor_row, nowrap_rows);
 
         self.viewport.y
     }
@@ -192,6 +193,7 @@ impl ViewState {
         max_width: usize,
         max_height: usize,
         cursor_row: usize,
+        nowrap_rows: &[bool],
     ) {
         // If the cursor is already within the viewport, or there are no rows to display, return early.
         if cursor_row < self.viewport.y + self.num_rows || self.num_rows == 0 {
@@ -202,7 +204,13 @@ impl ViewState {
 
         let skip = lines.len().saturating_sub(cursor_row + 1);
         for (i, line) in lines.iter_row().rev().skip(skip).enumerate() {
-            let current_row_height = LineWrapper::row_count(line, max_width, self.tab_width);
+            let row = cursor_row.saturating_sub(i);
+            let nowrap = nowrap_rows.get(row).copied().unwrap_or(false);
+            let current_row_height = if nowrap {
+                1
+            } else {
+                LineWrapper::row_count(line, max_width, self.tab_width)
+            };
 
             // If we run out of height or exceed it, scroll the viewport.
             if remaining_height < current_row_height {

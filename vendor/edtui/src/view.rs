@@ -280,7 +280,13 @@ impl Widget for EditorView<'_, '_> {
         } else if wrap_lines {
             (
                 0,
-                view_state.update_viewport_vertical_wrap(width, height, cursor.row, lines),
+                view_state.update_viewport_vertical_wrap(
+                    width,
+                    height,
+                    cursor.row,
+                    lines,
+                    &self.state.nowrap_rows,
+                ),
             )
         } else {
             let line = lines.get(RowIndex::new(cursor.row));
@@ -326,7 +332,7 @@ impl Widget for EditorView<'_, '_> {
                 self.syntax_highlighter.as_ref(),
             );
 
-            let render_line = if wrap_lines {
+            let render_line = if wrap_lines && !self.state.nowrap_row(row_index) {
                 RenderLine::Wrapped(LineWrapper::wrap_spans(spans, width, tab_width))
             } else {
                 RenderLine::Single(spans)

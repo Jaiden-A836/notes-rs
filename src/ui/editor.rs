@@ -86,13 +86,17 @@ fn draw_reading(
         return;
     }
     let source = markdown::reading(text);
+    // Fit tables to the pane; keep row dividers so grids stay aligned. Soft-wrapping
+    // the resulting Text would reflow box-drawing rows, so wrap is left off — prose
+    // that exceeds the width scrolls horizontally with the viewport instead of breaking
+    // table layout (diagrams in fences are similarly preserved by the source).
     let md: Text = tui_markdown::from_str_with_options(
         &source,
         &tui_markdown::Options::new(MdStyle(highlight))
             .table_width(area.width)
             .table_row_dividers(true),
     );
-    let paragraph = Paragraph::new(md).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(md);
     let rendered = paragraph.line_count(area.width);
     let tab = app.active_tab_mut().expect("preview tab");
     tab.preview_max = rendered.saturating_sub(area.height as usize) as u16;

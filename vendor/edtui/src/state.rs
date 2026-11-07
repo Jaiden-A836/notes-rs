@@ -34,6 +34,9 @@ pub struct EditorState {
     /// Custom highlight ranges with their styles.
     pub highlights: Vec<Highlight>,
 
+    /// Rows that must not soft-wrap (e.g. markdown tables / fenced code). Empty means wrap all.
+    pub nowrap_rows: Vec<bool>,
+
     /// Internal view state of the editor.
     pub(crate) view: ViewState,
 
@@ -88,6 +91,7 @@ impl EditorState {
             mode: EditorMode::Normal,
             selection: None,
             highlights: Vec::new(),
+            nowrap_rows: Vec::new(),
             view: ViewState::default(),
             search: SearchState::default(),
             undo: Stack::new(),
@@ -166,6 +170,12 @@ impl EditorState {
     #[must_use]
     pub fn cursor_screen_position(&self) -> Option<Position> {
         self.view.cursor_screen_position
+    }
+
+    /// Whether soft-wrap is disabled for `row` (tables, fenced code, etc.).
+    #[must_use]
+    pub fn nowrap_row(&self, row: usize) -> bool {
+        self.nowrap_rows.get(row).copied().unwrap_or(false)
     }
 
     /// Enables or disables single-line mode.

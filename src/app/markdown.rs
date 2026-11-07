@@ -9,7 +9,7 @@ use ratatui::style::{Modifier, Style};
 use crate::config;
 use crate::note::{self, is_tag_char};
 use crate::ui::theme::{
-    accent, accent2, background, code, err, muted, ok, surface_raised, tag, warn,
+    accent, accent2, background, border, code, err, muted, ok, surface_raised, tag, warn,
 };
 
 /// Styles for one highlight mode; `highlights` never builds a `Style` itself.
@@ -24,6 +24,10 @@ pub struct Scheme {
     pub quote: Style,
     pub task: Style,
     pub dim: Style,
+    /// List markers (`- `, `1. `) and checkboxes — always kept visible in live preview.
+    pub list: Style,
+    /// Table pipe / rule chrome.
+    pub table: Style,
     /// Markdown chrome hidden on inactive live-preview lines.
     pub conceal: Style,
     /// `==highlight==` marker.
@@ -36,9 +40,12 @@ pub struct Scheme {
 }
 
 impl Scheme {
-    /// Invisible chrome: terminal hidden attribute + background fg as a fallback.
+    /// Invisible chrome via background-matching foreground.
+    ///
+    /// Avoids `Modifier::HIDDEN` (SGR 8): support varies by terminal, and hiding list
+    /// markers that way leaves confusing gaps and breaks editing cues.
     fn conceal_style() -> Style {
-        Style::new().fg(background()).add_modifier(Modifier::HIDDEN)
+        Style::new().fg(background())
     }
 
     pub fn mono() -> Scheme {
@@ -54,6 +61,8 @@ impl Scheme {
             quote: Style::new().add_modifier(Modifier::ITALIC),
             task: dim,
             dim,
+            list: dim,
+            table: dim,
             conceal: Self::conceal_style(),
             mark: Style::new().add_modifier(Modifier::REVERSED),
             strike: Style::new().add_modifier(Modifier::CROSSED_OUT),
@@ -75,6 +84,8 @@ impl Scheme {
             quote: dim.add_modifier(Modifier::ITALIC),
             task: accent,
             dim,
+            list: Style::new().fg(accent2()),
+            table: Style::new().fg(border()),
             conceal: Self::conceal_style(),
             mark: Style::new().fg(background()).bg(warn()),
             strike: dim.add_modifier(Modifier::CROSSED_OUT),
@@ -91,6 +102,7 @@ impl Scheme {
     }
 
     /// Obsidian-style live preview: hide chrome on lines that are not focused.
+    /// List markers and table structure stay visible so lists/tables remain readable.
     fn for_live_line(self, focused: bool) -> Scheme {
         if focused {
             self
@@ -447,6 +459,67 @@ fn line_starts_with(line: &[char], prefix: &str) -> bool {
         .eq(prefix.chars())
 }
 
+/// GFM table row or separator (`| a | b |`, `|---|---|`, `---|---`).
+pub fn table_line(line: &[char]) -> bool {
+    let start = line.iter().take_while(|c| c.is_whitespace()).count();
+    let rest = &line[start..];
+    if rest.is_empty() {
+        return false;
+    }
+    let pipes = rest.iter().filter(|&&c| c == '|').count();
+    if rest[0] == '|' {
+        return pipes >= 2;
+    }
+    pipes >= 1 && rest.contains(&'-') && rest.iter().all(|&c| matches!(c, '-' | ':' | '|' | ' '))
+}
+
+/// Rows that must not soft-wrap: fenced code (ASCII graphs/diagrams) and table lines.
+pub fn nowrap_rows(lines: &Lines) -> Vec<bool> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut in_fence = false;
+    for line in lines.iter_row() {
+        let line: &[char] = line;
+        if line_starts_with(line, "```") || line_starts_with(line, "~~~") {
+            in_fence = !in_fence;
+            out.push(true);
+            continue;
+        }
+        if in_fence {
+            out.push(true);
+            continue;
+        }
+        out.push(table_line(line));
+    }
+    out
+}
+
+fn style_table_line(line: &[char], s: &mut Sink<'_>, sc: &Scheme) {
+    let n = line.len();
+    if n == 0 {
+        return;
+    }
+    let sep = line.iter().all(|&c| matches!(c, '-' | ':' | '|' | ' '));
+    if sep {
+        s.push(0, n - 1, sc.table);
+        return;
+    }
+    let mut i = 0;
+    while i < n {
+        if line[i] == '|' {
+            s.push(i, i, sc.table);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < n && line[i] != '|' {
+            i += 1;
+        }
+        if i > start {
+            inline(line, start, i, s, sc);
+        }
+    }
+}
+
 /// Compute highlights for the whole buffer.
 ///
 /// When `focus_row` is `Some`, Obsidian-style live preview hides markdown chrome on every
@@ -466,7 +539,7 @@ pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<H
         let sc = sc.for_live_line(focused);
         let dim_s = sc.dim;
         let mut s = Sink { row, out: &mut out };
-        if line_starts_with(line, "```") {
+        if line_starts_with(line, "```") || line_starts_with(line, "~~~") {
             s.push(0, n - 1, dim_s);
             in_fence = !in_fence;
             callout = None;
@@ -476,7 +549,8 @@ pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<H
             s.push(0, n - 1, sc.code);
             continue;
         }
-        // Headings: `#`s dim/hidden, text by level.
+        // Headings: `#`s dim/hidden, text by level. Only explicit `#` headings — never
+        // auto-style the first line as a title.
         let hashes = line.iter().take_while(|c| **c == '#').count();
         if (1..=6).contains(&hashes) && line.get(hashes) == Some(&' ') {
             s.push(0, hashes, dim_s);
@@ -489,8 +563,11 @@ pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<H
             s.push(hashes + 1, n - 1, style);
             continue;
         }
-        // Horizontal rule.
-        if n >= 3 && (line.iter().all(|&c| c == '-') || line.iter().all(|&c| c == '*')) {
+        // Horizontal rule (not a table separator).
+        if n >= 3
+            && !table_line(line)
+            && (line.iter().all(|&c| c == '-') || line.iter().all(|&c| c == '*'))
+        {
             s.push(0, n - 1, dim_s);
             continue;
         }
@@ -526,27 +603,28 @@ pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<H
             continue;
         }
         callout = None;
-        // List item: marker dim, open checkbox `task`; done items dim + crossed out.
+        // Tables keep pipes visible; soft-wrap is disabled via `nowrap_rows`.
+        if table_line(line) {
+            style_table_line(line, &mut s, &sc);
+            continue;
+        }
+        // List item: markers stay visible (`list`); open checkbox `task`; done items muted.
         if let Some(item) = list_line(line) {
             if item.done {
-                s.push(0, n - 1, dim_s.add_modifier(Modifier::CROSSED_OUT));
+                s.push(0, n - 1, sc.list.add_modifier(Modifier::CROSSED_OUT));
                 continue;
             }
             match item.checkbox {
                 Some(b) => {
-                    s.push(indent, b.saturating_sub(1), dim_s);
+                    s.push(indent, b.saturating_sub(1), sc.list);
                     s.push(b, b + 2, sc.task);
                 }
-                None => s.push(indent, item.text_start.saturating_sub(1), dim_s),
+                None => s.push(indent, item.text_start.saturating_sub(1), sc.list),
             }
             inline(line, item.text_start, n, &mut s, &sc);
             continue;
         }
         inline(line, 0, n, &mut s, &sc);
-        // First line without `#` is still the title.
-        if row == 0 {
-            s.push(0, n - 1, sc.h1);
-        }
     }
     out
 }
@@ -555,6 +633,7 @@ pub fn highlights(lines: &Lines, sc: &Scheme, focus_row: Option<usize>) -> Vec<H
 pub fn refresh(editor: &mut EditorState, mode: config::Highlight, live: bool) {
     let focus = live.then_some(editor.cursor.row);
     editor.highlights = highlights(&editor.lines, &Scheme::for_mode(mode), focus);
+    editor.nowrap_rows = nowrap_rows(&editor.lines);
 }
 
 /// Reading-view source. Callouts become GitHub alerts, `==marks==` become bold,
@@ -865,8 +944,50 @@ mod tests {
         let link = at(0, 13, 13).style;
         assert_eq!(link.fg, Some(accent()));
         assert!(link.add_modifier.contains(Modifier::UNDERLINED));
-        assert_eq!(at(1, 0, 1).style.fg, Some(muted()));
+        assert_eq!(at(1, 0, 1).style.fg, Some(accent2()));
         assert_eq!(at(1, 2, 4).style.fg, Some(accent()));
+    }
+
+    #[test]
+    fn first_line_is_not_auto_styled_as_heading() {
+        let lines = Lines::from("plain title\nbody\n");
+        let hl = highlights(&lines, &Scheme::color(), None);
+        assert!(!hl.iter().any(|h| {
+            h.start == Index2::new(0, 0)
+                && h.end == Index2::new(0, 10)
+                && h.style.fg == Some(accent())
+                && h.style.add_modifier.contains(Modifier::BOLD)
+        }));
+    }
+
+    #[test]
+    fn live_preview_keeps_list_markers_visible() {
+        let lines = Lines::from("# Title\n- one\n2. two\n");
+        let hl = highlights(&lines, &Scheme::color(), Some(0));
+        let dash = hl
+            .iter()
+            .find(|h| h.start == Index2::new(1, 0) && h.end == Index2::new(1, 1))
+            .expect("list dash");
+        assert_eq!(dash.style.fg, Some(accent2()));
+        assert_ne!(dash.style.fg, Some(background()));
+        let num = hl
+            .iter()
+            .find(|h| h.start == Index2::new(2, 0) && h.end == Index2::new(2, 2))
+            .expect("ordered marker");
+        assert_eq!(num.style.fg, Some(accent2()));
+    }
+
+    #[test]
+    fn nowrap_marks_tables_and_fenced_graphs() {
+        let lines =
+            Lines::from("intro\n| a | b |\n| --- | --- |\n| 1 | 2 |\n```\nA-->B\n```\n- list\n");
+        assert_eq!(
+            nowrap_rows(&lines),
+            vec![false, true, true, true, true, true, true, false, false]
+        );
+        assert!(table_line(&chars("| a | b |")));
+        assert!(table_line(&chars("---|---")));
+        assert!(!table_line(&chars("- list")));
     }
 
     #[test]
@@ -926,12 +1047,12 @@ mod tests {
             .iter()
             .find(|h| h.start == Index2::new(0, 0) && h.end == Index2::new(0, 1))
             .expect("heading hashes");
-        assert!(hash.style.add_modifier.contains(Modifier::HIDDEN));
+        assert_eq!(hash.style.fg, Some(background()));
         let stars = hl
             .iter()
             .find(|h| h.start == Index2::new(1, 0) && h.end == Index2::new(1, 1))
             .expect("bold markers on focused line");
-        assert!(!stars.style.add_modifier.contains(Modifier::HIDDEN));
+        assert_ne!(stars.style.fg, Some(background()));
         assert_eq!(stars.style.fg, Some(muted()));
     }
 

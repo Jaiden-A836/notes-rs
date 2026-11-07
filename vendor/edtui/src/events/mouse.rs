@@ -151,11 +151,15 @@ fn mouse_position_to_cursor_position(
 
     let mut row_screen_index = 0;
     for line in state.lines.iter_row().skip(row_index) {
-        let wrapped_line = LineWrapper::wrap_line(
-            line,
-            state.view.screen_area.width.into(),
-            state.view.tab_width,
-        );
+        let wrapped_line = if state.nowrap_row(row_index) {
+            vec![line.to_vec()]
+        } else {
+            LineWrapper::wrap_line(
+                line,
+                state.view.screen_area.width.into(),
+                state.view.tab_width,
+            )
+        };
         let wrapped_line_len = wrapped_line.len().max(1);
         if row_screen_index + wrapped_line_len > mouse.row {
             mouse.row = mouse.row.saturating_sub(row_screen_index);
