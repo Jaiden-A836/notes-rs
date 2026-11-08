@@ -293,25 +293,30 @@ pub(super) fn find_position_in_wrapped_spans(
     col_index: usize,
     max_width: usize,
     tab_width: usize,
+    hang: usize,
 ) -> Index2 {
     if wrapped_spans.is_empty() {
         return Index2::new(0, col_index);
     }
 
+    let hang = hang.min(max_width.saturating_sub(1) / 2);
     let mut char_pos = col_index;
 
     for (row, spans) in wrapped_spans.iter().enumerate() {
         let row_char_count = count_characters_in_spans(spans);
         let max_char_pos = row_char_count.saturating_sub(1);
+        let indent = if row > 0 { hang } else { 0 };
+        let content_width = max_width.saturating_sub(indent).max(1);
 
         if char_pos <= max_char_pos {
             let col = unicode_width_position_in_spans(spans, char_pos, tab_width);
             // tnotes patch: a row may end with a hanging wrap space that sits at
-            // `max_width`; a cursor there is shown at the start of the next row.
-            if col >= max_width && row + 1 < wrapped_spans.len() {
-                return Index2::new(row + 1, 0);
+            // the content budget; a cursor there is shown at the start of the next row.
+            if col >= content_width && row + 1 < wrapped_spans.len() {
+                return Index2::new(row + 1, hang.min(max_width.saturating_sub(1)));
             }
-            return Index2::new(row, col.min(max_width.saturating_sub(1)));
+            let screen_col = (col + indent).min(max_width.saturating_sub(1));
+            return Index2::new(row, screen_col);
         }
 
         if row + 1 < wrapped_spans.len() {
@@ -319,15 +324,18 @@ pub(super) fn find_position_in_wrapped_spans(
         }
     }
 
+    let last_row = wrapped_spans.len().saturating_sub(1);
+    let indent = if last_row > 0 { hang } else { 0 };
+    let content_width = max_width.saturating_sub(indent).max(1);
     let last_span_width = match wrapped_spans.last() {
         Some(span) => spans_width(span, tab_width),
         None => 0,
     };
 
-    if last_span_width >= max_width {
-        Index2::new(wrapped_spans.len(), 0)
+    if last_span_width >= content_width {
+        Index2::new(wrapped_spans.len(), hang.min(max_width.saturating_sub(1)))
     } else {
-        Index2::new(wrapped_spans.len().saturating_sub(1), last_span_width)
+        Index2::new(last_row, last_span_width + indent)
     }
 }
 
@@ -555,16 +563,16 @@ mod tests {
         let line_2 = vec![Span::from("def")];
         let spans = vec![line_1, line_2];
 
-        let position = find_position_in_wrapped_spans(&spans, 2, 3, 0);
+        let position = find_position_in_wrapped_spans(&spans, 2, 3, 0, 0);
         assert_eq!(position, Index2::new(0, 2));
 
-        let position = find_position_in_wrapped_spans(&spans, 3, 3, 0);
+        let position = find_position_in_wrapped_spans(&spans, 3, 3, 0, 0);
         assert_eq!(position, Index2::new(1, 0));
 
-        let position = find_position_in_wrapped_spans(&spans, 5, 3, 0);
+        let position = find_position_in_wrapped_spans(&spans, 5, 3, 0, 0);
         assert_eq!(position, Index2::new(1, 2));
 
-        let position = find_position_in_wrapped_spans(&spans, 6, 3, 0);
+        let position = find_position_in_wrapped_spans(&spans, 6, 3, 0, 0);
         assert_eq!(position, Index2::new(2, 0));
     }
 
@@ -574,16 +582,28 @@ mod tests {
         let line_2 = vec![Span::from("c😀")];
         let spans = vec![line_1, line_2];
 
-        let position = find_position_in_wrapped_spans(&spans, 2, 4, 0);
+        let position = find_position_in_wrapped_spans(&spans, 2, 4, 0, 0);
         assert_eq!(position, Index2::new(0, 3));
 
-        let position = find_position_in_wrapped_spans(&spans, 3, 4, 0);
+        let position = find_position_in_wrapped_spans(&spans, 3, 4, 0, 0);
         assert_eq!(position, Index2::new(1, 0));
 
-        let position = find_position_in_wrapped_spans(&spans, 4, 4, 0);
+        let position = find_position_in_wrapped_spans(&spans, 4, 4, 0, 0);
         assert_eq!(position, Index2::new(1, 1));
 
-        let position = find_position_in_wrapped_spans(&spans, 5, 4, 0);
+        let position = find_position_in_wrapped_spans(&spans, 5, 4, 0, 0);
         assert_eq!(position, Index2::new(1, 3));
+    }
+
+    #[test]
+    fn test_find_position_applies_hang_indent() {
+        let line_1 = vec![Span::from("1. hi ")];
+        let line_2 = vec![Span::from("there")];
+        let spans = vec![line_1, line_2];
+
+        let position = find_position_in_wrapped_spans(&spans, 6, 10, 0, 3);
+        assert_eq!(position, Index2::new(1, 3));
+        let position = find_position_in_wrapped_spans(&spans, 8, 10, 0, 3);
+        assert_eq!(position, Index2::new(1, 5));
     }
 }

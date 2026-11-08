@@ -151,6 +151,7 @@ fn mouse_position_to_cursor_position(
 
     let mut row_screen_index = 0;
     for line in state.lines.iter_row().skip(row_index) {
+        let hang = state.wrap_hang_row(row_index);
         let wrapped_line = if state.nowrap_row(row_index) {
             vec![line.to_vec()]
         } else {
@@ -158,12 +159,13 @@ fn mouse_position_to_cursor_position(
                 line,
                 state.view.screen_area.width.into(),
                 state.view.tab_width,
+                hang,
             )
         };
         let wrapped_line_len = wrapped_line.len().max(1);
         if row_screen_index + wrapped_line_len > mouse.row {
             mouse.row = mouse.row.saturating_sub(row_screen_index);
-            col_index = find_cursor_column_in_wrapped_line(&wrapped_line, &mouse, tab_width);
+            col_index = find_cursor_column_in_wrapped_line(&wrapped_line, &mouse, tab_width, hang);
             break;
         }
         row_screen_index += wrapped_line_len;
@@ -177,19 +179,22 @@ fn find_cursor_column_in_wrapped_line(
     line: &[Vec<char>],
     mouse: &Index2,
     tab_width: usize,
+    hang: usize,
 ) -> usize {
     let Some(l) = line.get(mouse.row) else {
         return 0;
     };
 
     let col_offset: usize = line.iter().take(mouse.row).map(Vec::len).sum();
+    let indent = if mouse.row > 0 { hang } else { 0 };
+    let target = mouse.col.saturating_sub(indent);
     let mut current_width = 0;
     let mut col_index = 0;
 
     for &ch in l {
         let char_width = char_width(ch, tab_width);
 
-        if current_width + char_width > mouse.col {
+        if current_width + char_width > target {
             break;
         }
 

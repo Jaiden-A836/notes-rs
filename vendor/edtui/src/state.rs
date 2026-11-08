@@ -37,6 +37,9 @@ pub struct EditorState {
     /// Rows that must not soft-wrap (e.g. markdown tables / fenced code). Empty means wrap all.
     pub nowrap_rows: Vec<bool>,
 
+    /// Soft-wrap hanging indent per row (e.g. list text column). Empty means no hang.
+    pub wrap_hang: Vec<usize>,
+
     /// Internal view state of the editor.
     pub(crate) view: ViewState,
 
@@ -92,6 +95,7 @@ impl EditorState {
             selection: None,
             highlights: Vec::new(),
             nowrap_rows: Vec::new(),
+            wrap_hang: Vec::new(),
             view: ViewState::default(),
             search: SearchState::default(),
             undo: Stack::new(),
@@ -176,6 +180,12 @@ impl EditorState {
     #[must_use]
     pub fn nowrap_row(&self, row: usize) -> bool {
         self.nowrap_rows.get(row).copied().unwrap_or(false)
+    }
+
+    /// Hanging indent (columns) for soft-wrapped continuations of `row`.
+    #[must_use]
+    pub fn wrap_hang_row(&self, row: usize) -> usize {
+        self.wrap_hang.get(row).copied().unwrap_or(0)
     }
 
     /// Enables or disables single-line mode.

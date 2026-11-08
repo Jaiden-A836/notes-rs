@@ -493,6 +493,14 @@ pub fn nowrap_rows(lines: &Lines) -> Vec<bool> {
     out
 }
 
+/// Soft-wrap hanging indent per row: list item text column so wrapped lines align under the text.
+pub fn hang_rows(lines: &Lines) -> Vec<usize> {
+    lines
+        .iter_row()
+        .map(|line| list_line(line).map(|item| item.text_start).unwrap_or(0))
+        .collect()
+}
+
 fn style_table_line(line: &[char], s: &mut Sink<'_>, sc: &Scheme) {
     let n = line.len();
     if n == 0 {
@@ -634,6 +642,7 @@ pub fn refresh(editor: &mut EditorState, mode: config::Highlight, live: bool) {
     let focus = live.then_some(editor.cursor.row);
     editor.highlights = highlights(&editor.lines, &Scheme::for_mode(mode), focus);
     editor.nowrap_rows = nowrap_rows(&editor.lines);
+    editor.wrap_hang = hang_rows(&editor.lines);
 }
 
 /// Reading-view source. Callouts become GitHub alerts, `==marks==` become bold,
@@ -988,6 +997,12 @@ mod tests {
         assert!(table_line(&chars("| a | b |")));
         assert!(table_line(&chars("---|---")));
         assert!(!table_line(&chars("- list")));
+    }
+
+    #[test]
+    fn hang_rows_uses_list_text_column() {
+        let lines = Lines::from("plain\n- item\n  - nest\n1. one\n");
+        assert_eq!(hang_rows(&lines), vec![0, 2, 4, 3, 0]);
     }
 
     #[test]

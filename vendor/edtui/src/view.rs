@@ -286,6 +286,7 @@ impl Widget for EditorView<'_, '_> {
                     cursor.row,
                     lines,
                     &self.state.nowrap_rows,
+                    &self.state.wrap_hang,
                 ),
             )
         } else {
@@ -332,8 +333,12 @@ impl Widget for EditorView<'_, '_> {
                 self.syntax_highlighter.as_ref(),
             );
 
+            let hang = self.state.wrap_hang_row(row_index);
             let render_line = if wrap_lines && !self.state.nowrap_row(row_index) {
-                RenderLine::Wrapped(LineWrapper::wrap_spans(spans, width, tab_width))
+                RenderLine::Wrapped {
+                    lines: LineWrapper::wrap_spans(spans, width, tab_width, hang),
+                    hang,
+                }
             } else {
                 RenderLine::Single(spans)
             };

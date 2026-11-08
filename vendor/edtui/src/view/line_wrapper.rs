@@ -4,6 +4,10 @@
 //! after the last space that fits; a word longer than the width is still split hard.
 //! `wrap_line` (mouse mapping), `wrap_spans` (rendering) and `row_count` (scrolling) all use
 //! the same `break_points`, so screen rows agree everywhere.
+//!
+//! `hang` reserves columns on continuation rows so list items (and similar) keep a hanging
+//! indent under the first-line marker/text start. The hang is applied at render/cursor time;
+//! break points only shrink the content budget on those rows.
 
 use crate::helper::char_width;
 use ratatui_core::style::Style;
@@ -32,20 +36,41 @@ impl LineWrapper {
         split_widths
     }
 
+    /// Content width available on a visual row: full width on the first row, `max - hang`
+    /// on continuations (at least 1 column so wrapping still progresses).
+    fn row_budget(max_width: usize, hang: usize, first_row: bool) -> usize {
+        let max_width = max_width.max(1);
+        if first_row {
+            max_width
+        } else {
+            max_width.saturating_sub(hang.min(max_width.saturating_sub(1))).max(1)
+        }
+    }
+
     /// Start index of every visual row of `line` (the first is always `0`).
     ///
     /// A row breaks after the last space that fits; the space stays at the end of the row
     /// so character counts add up to the line length (cursor mapping relies on that).
-    pub(crate) fn break_points(line: &[char], max_width: usize, tab_width: usize) -> Vec<usize> {
+    /// `hang` shortens the budget on continuation rows for hanging indents.
+    pub(crate) fn break_points(
+        line: &[char],
+        max_width: usize,
+        tab_width: usize,
+        hang: usize,
+    ) -> Vec<usize> {
         let max_width = max_width.max(1);
+        // Keep at least half the row for content so hanging indents never stall wrapping.
+        let hang = hang.min(max_width.saturating_sub(1) / 2);
         let mut rows = vec![0];
         let mut row_start = 0;
         let mut width = 0;
         let mut last_space: Option<usize> = None;
+        let mut first_row = true;
 
         for (i, &ch) in line.iter().enumerate() {
+            let budget = Self::row_budget(max_width, hang, first_row);
             let w = char_width(ch, tab_width);
-            if width + w > max_width && i > row_start {
+            if width + w > budget && i > row_start {
                 if ch == ' ' {
                     // The overflowing space hangs at the end of this row. When it is the
                     // last char an empty row follows so the end-of-line cursor lands there.
@@ -54,6 +79,7 @@ impl LineWrapper {
                     row_start = bp;
                     width = 0;
                     last_space = None;
+                    first_row = false;
                     continue;
                 }
                 let bp = match last_space {
@@ -61,12 +87,32 @@ impl LineWrapper {
                     _ => i,
                 };
                 rows.push(bp);
-                row_start = bp;
-                width = line[bp..=i]
-                    .iter()
-                    .map(|&c| char_width(c, tab_width))
-                    .sum();
+                first_row = false;
                 last_space = None;
+                // Place `bp..=i` onto the new row, hard-splitting if the smaller
+                // continuation budget cannot hold the carried chunk.
+                let mut start = bp;
+                loop {
+                    let budget = Self::row_budget(max_width, hang, false);
+                    let mut w = 0;
+                    let mut end = start;
+                    while end <= i {
+                        let cw = char_width(line[end], tab_width);
+                        if w + cw > budget && end > start {
+                            break;
+                        }
+                        w += cw;
+                        end += 1;
+                    }
+                    if end <= i {
+                        start = end.max(start + 1);
+                        rows.push(start);
+                        continue;
+                    }
+                    row_start = start;
+                    width = w;
+                    break;
+                }
                 continue;
             }
             width += w;
@@ -78,18 +124,28 @@ impl LineWrapper {
     }
 
     /// Number of screen rows `line` occupies (at least 1).
-    pub(crate) fn row_count(line: &[char], max_width: usize, tab_width: usize) -> usize {
+    pub(crate) fn row_count(
+        line: &[char],
+        max_width: usize,
+        tab_width: usize,
+        hang: usize,
+    ) -> usize {
         if line.is_empty() {
             return 1;
         }
-        Self::break_points(line, max_width, tab_width).len()
+        Self::break_points(line, max_width, tab_width, hang).len()
     }
 
-    pub(crate) fn wrap_line(line: &[char], max_width: usize, tab_width: usize) -> Vec<Vec<char>> {
+    pub(crate) fn wrap_line(
+        line: &[char],
+        max_width: usize,
+        tab_width: usize,
+        hang: usize,
+    ) -> Vec<Vec<char>> {
         if line.is_empty() {
             return Vec::new();
         }
-        let bps = Self::break_points(line, max_width, tab_width);
+        let bps = Self::break_points(line, max_width, tab_width, hang);
         bps.iter()
             .enumerate()
             .map(|(k, &start)| {
@@ -103,6 +159,7 @@ impl LineWrapper {
         spans: Vec<Span<'_>>,
         max_width: usize,
         tab_width: usize,
+        hang: usize,
     ) -> Vec<Vec<Span<'_>>> {
         // Flatten to (char, style), wrap the chars, rebuild spans per row.
         let cells: Vec<(char, Style)> = spans
@@ -113,7 +170,7 @@ impl LineWrapper {
         if chars.is_empty() {
             return Vec::new();
         }
-        let bps = Self::break_points(&chars, max_width, tab_width);
+        let bps = Self::break_points(&chars, max_width, tab_width, hang);
         bps.iter()
             .enumerate()
             .map(|(k, &start)| {
@@ -143,32 +200,51 @@ impl LineWrapper {
 mod tests {
     use super::*;
 
-
     #[test]
     fn break_points_invariants() {
         let samples = [
-            "hello big world", "a b c d e f g h i j k l m n o p", "   leading spaces here",
-            "trailing spaces   ", "x", "", "abcdefghijklmnopqrstuvwxyz", "ab cd ef gh ij kl mn op qr st",
-            "wide 你好世界 chars 你好 mixed words here", "tab\there\tand\tmore", "a  b   c    d     e",
+            "hello big world",
+            "a b c d e f g h i j k l m n o p",
+            "   leading spaces here",
+            "trailing spaces   ",
+            "x",
+            "",
+            "abcdefghijklmnopqrstuvwxyz",
+            "ab cd ef gh ij kl mn op qr st",
+            "wide 你好世界 chars 你好 mixed words here",
+            "tab\there\tand\tmore",
+            "a  b   c    d     e",
         ];
         for s in samples {
             let line: Vec<char> = s.chars().collect();
-            for w in 1..12 {
-                let bps = LineWrapper::break_points(&line, w, 4);
-                assert_eq!(bps[0], 0, "{s:?} w={w}");
-                for k in 1..bps.len() {
-                    assert!(bps[k] > bps[k - 1] && bps[k] <= line.len(), "{s:?} w={w} bps={bps:?}");
-                }
-                let rows = LineWrapper::wrap_line(&line, w, 4);
-                let total: usize = rows.iter().map(Vec::len).sum();
-                assert_eq!(total, line.len(), "{s:?} w={w}");
-                for (k, r) in rows.iter().enumerate() {
-                    // Only a trailing row after a hanging space may be empty.
-                    assert!(!r.is_empty() || k + 1 == rows.len(), "{s:?} w={w}");
-                    // each row fits unless it is a single overflowing char or ends with the hanging space
-                    let width: usize = r.iter().map(|&c| char_width(c, 4)).sum();
-                    let hanging = r.last() == Some(&' ');
-                    assert!(width <= w || r.len() == 1 || hanging, "{s:?} w={w} row={:?}", r.iter().collect::<String>());
+            for w in 1usize..12 {
+                for hang in [0usize, 2, 4] {
+                    let effective_hang = hang.min(w.saturating_sub(1) / 2);
+                    let bps = LineWrapper::break_points(&line, w, 4, hang);
+                    assert_eq!(bps[0], 0, "{s:?} w={w} hang={hang}");
+                    for k in 1..bps.len() {
+                        assert!(
+                            bps[k] > bps[k - 1] && bps[k] <= line.len(),
+                            "{s:?} w={w} hang={hang} bps={bps:?}"
+                        );
+                    }
+                    let rows = LineWrapper::wrap_line(&line, w, 4, hang);
+                    let total: usize = rows.iter().map(Vec::len).sum();
+                    assert_eq!(total, line.len(), "{s:?} w={w} hang={hang}");
+                    for (k, r) in rows.iter().enumerate() {
+                        assert!(
+                            !r.is_empty() || k + 1 == rows.len(),
+                            "{s:?} w={w} hang={hang}"
+                        );
+                        let budget = LineWrapper::row_budget(w, effective_hang, k == 0);
+                        let width: usize = r.iter().map(|&c| char_width(c, 4)).sum();
+                        let hanging = r.last() == Some(&' ');
+                        assert!(
+                            width <= budget || r.len() == 1 || hanging,
+                            "{s:?} w={w} hang={hang} row={:?}",
+                            r.iter().collect::<String>()
+                        );
+                    }
                 }
             }
         }
@@ -177,16 +253,28 @@ mod tests {
     #[test]
     fn wraps_at_spaces() {
         let line: Vec<char> = "hello big world".chars().collect();
-        let rows = LineWrapper::wrap_line(&line, 9, 4);
+        let rows = LineWrapper::wrap_line(&line, 9, 4, 0);
         let rows: Vec<String> = rows.iter().map(|r| r.iter().collect()).collect();
         assert_eq!(rows, vec!["hello big ", "world"]);
         assert_eq!(rows.iter().map(String::len).sum::<usize>(), line.len());
     }
 
     #[test]
+    fn hang_shortens_continuation_budget() {
+        // "1. hello world" with hang 3 → first row can use full width, next rows indent.
+        let line: Vec<char> = "1. hello world".chars().collect();
+        let rows = LineWrapper::wrap_line(&line, 10, 4, 3);
+        let rows: Vec<String> = rows.iter().map(|r| r.iter().collect()).collect();
+        assert_eq!(rows, vec!["1. hello ", "world"]);
+        // Without hang, "world" would still fit differently; with hang=3 the
+        // continuation budget is 7 so "world" is alone on the second row.
+        assert_eq!(LineWrapper::row_count(&line, 10, 4, 3), 2);
+    }
+
+    #[test]
     fn splits_long_words_hard() {
         let line: Vec<char> = "abcdefghij".chars().collect();
-        let rows = LineWrapper::wrap_line(&line, 4, 4);
+        let rows = LineWrapper::wrap_line(&line, 4, 4, 0);
         let rows: Vec<String> = rows.iter().map(|r| r.iter().collect()).collect();
         assert_eq!(rows, vec!["abcd", "efgh", "ij"]);
     }
@@ -194,7 +282,7 @@ mod tests {
     #[test]
     fn spans_keep_styles() {
         let spans = vec![Span::raw("Hello "), Span::raw("World")];
-        let wrapped = LineWrapper::wrap_spans(spans, 6, 0);
+        let wrapped = LineWrapper::wrap_spans(spans, 6, 0, 0);
         assert_eq!(wrapped[0], vec![Span::raw("Hello ")]);
         assert_eq!(wrapped[1], vec![Span::raw("World")]);
     }
