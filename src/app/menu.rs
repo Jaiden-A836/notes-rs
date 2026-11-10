@@ -91,6 +91,11 @@ impl App {
                     Some('p'),
                     A::TogglePin(i),
                 ),
+                item(
+                    "copy note contents",
+                    Some('c'),
+                    A::CopyNotes(vec![tab.path.clone()]),
+                ),
                 item("copy file path", Some('y'), A::CopyPath(tab.path.clone())),
             ];
         }

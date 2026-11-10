@@ -911,6 +911,25 @@ fn ctrl_c_copies_and_does_not_quit() {
 }
 
 #[test]
+fn tab_menu_copies_note_contents() {
+    use ratatui::backend::TestBackend;
+
+    let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    let mut term = ratatui::Terminal::new(TestBackend::new(100, 20)).unwrap();
+    term.draw(|fr| app.hits = crate::ui::draw(fr, app)).unwrap();
+    let (_, rect) = app.hits.tabs[0];
+    app.open_menu(Position::new(rect.x, rect.y));
+    let Overlay::Menu(menu) = &app.overlay else {
+        panic!("tab menu did not open");
+    };
+    assert!(menu.items.iter().any(|i| i.label == "copy note contents"));
+    app.on_key(key(KeyCode::Char('c')));
+    assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
+}
+
+#[test]
 fn list_ctrl_c_and_menu_copy_note_contents() {
     let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
     let app = &mut f.app;
