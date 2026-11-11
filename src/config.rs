@@ -70,6 +70,8 @@ pub struct Editor {
     pub align: Align,
     pub cursor: CursorShape,
     pub blink: bool,
+    /// Show absolute line numbers in the editor gutter.
+    pub line_numbers: bool,
 }
 
 impl Default for Editor {
@@ -83,6 +85,7 @@ impl Default for Editor {
             align: Align::Left,
             cursor: CursorShape::Drawn,
             blink: false,
+            line_numbers: true,
         }
     }
 }
