@@ -25,11 +25,47 @@ pub(crate) fn insert_char(lines: &mut Lines, index: &mut Index2, ch: char, skip_
 }
 
 /// Inserts a string into the lines data at the given `index`.
+///
+/// Leaves the cursor on the last inserted character (Vim paste style).
 pub(crate) fn insert_str(lines: &mut Lines, index: &mut Index2, text: &str) {
+    let last = text.chars().count().saturating_sub(1);
     for (i, ch) in text.chars().enumerate() {
-        let is_last = i == text.len().saturating_sub(1);
-        insert_char(lines, index, ch, is_last);
+        insert_char(lines, index, ch, i == last);
     }
+}
+
+/// Inserts a string and leaves the cursor after the last character (typing style).
+pub(crate) fn insert_str_advance(lines: &mut Lines, index: &mut Index2, text: &str) {
+    for ch in text.chars() {
+        insert_char(lines, index, ch, false);
+    }
+}
+
+/// Normalize text from the system clipboard / bracketed paste.
+///
+/// Keeps `\n` and `\t`, maps `\r\n` / `\r` / Unicode line separators to `\n`,
+/// strips a leading BOM, and drops other control characters that break layout.
+pub(crate) fn normalize_paste(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    if chars.peek() == Some(&'\u{FEFF}') {
+        chars.next();
+    }
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push('\n');
+            }
+            '\n' | '\t' => out.push(ch),
+            '\u{2028}' | '\u{2029}' => out.push('\n'),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Appends a string into the lines data next to a given `index`.

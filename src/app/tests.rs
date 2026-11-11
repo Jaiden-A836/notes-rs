@@ -1074,6 +1074,25 @@ fn typing_over_full_selection_requires_confirm() {
 }
 
 #[test]
+fn external_paste_keeps_crlf_multiline_formatting() {
+    use edtui::Index2;
+    use ratatui::crossterm::event::Event;
+
+    let mut f = fixture(&[("a.md", "# A\n\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "a.md");
+    app.focus = Pane::Editor;
+    app.tabs[0].editor.mode = EditorMode::Insert;
+    app.tabs[0].editor.cursor = Index2::new(2, 0);
+    app.handle(Event::Paste("one\r\ntwo\r\n\tthree".into()));
+    assert_eq!(
+        app.tabs[0].editor.lines.to_string(),
+        "# A\n\none\ntwo\n\tthree"
+    );
+    assert_eq!(app.tabs[0].editor.cursor, Index2::new(4, 6));
+}
+
+#[test]
 fn replace_note_prompt_confirms_before_replacing() {
     let mut f = fixture(&[("plan.md", "# Plan\nold\n")]);
     let app = &mut f.app;
