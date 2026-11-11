@@ -23,7 +23,6 @@ pub enum SettingId {
     TabNumbers,
     EditorKeys,
     Autosave,
-    Template,
     Wrap,
     Highlight,
     TextWidth,
@@ -44,8 +43,6 @@ pub enum SettingKind {
     },
     /// `‹ value ›` stepper.
     Number(String),
-    /// Click opens an inline prompt.
-    Text(String),
     /// Root folder: path + count, `×` removes.
     Root(String),
     /// A single clickable line (e.g. `+ add folder…`).
@@ -192,7 +189,7 @@ impl App {
         {
             self.select_row(i);
             if let Some(sr) = self.settings_rows().into_iter().nth(i)
-                && matches!(sr.kind, SettingKind::Text(_) | SettingKind::Action)
+                && matches!(sr.kind, SettingKind::Action)
             {
                 self.adjust_setting(1);
             }

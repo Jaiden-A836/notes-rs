@@ -7,8 +7,8 @@ impl App {
         self.new_note_in(None, None);
     }
 
-    /// Create an `untitled` note in `dir` (default: current folder filter or first root),
-    /// optionally pre-filled with `#tag` below any configured template body.
+    /// Create an empty `untitled` note in `dir` (default: current folder filter or first root).
+    /// Optionally seed a single `#tag` line when created from the tag tree.
     pub(super) fn new_note_in(&mut self, dir: Option<PathBuf>, tag: Option<String>) {
         let Some(first) = self.store.roots.first().map(|r| r.dir.clone()) else {
             self.open_first_run();
@@ -18,8 +18,7 @@ impl App {
             Filter::Folder(d) => d.clone(),
             _ => first,
         });
-        let template = self.cfg.editor.template.clone();
-        match self.store.create_named(&dir, "untitled", &template) {
+        match self.store.create_named(&dir, "untitled", "") {
             Ok(idx) => {
                 let path = self.store.notes[idx].path.clone();
                 let keep = match &self.filter {
@@ -35,24 +34,15 @@ impl App {
                 self.refresh();
                 self.show_note(path, true);
                 if let Some(tag) = tag {
-                    let text = if template.trim().is_empty() {
-                        format!("#{tag}\n")
-                    } else {
-                        format!("{}\n\n#{tag}\n", template.trim_end_matches('\n'))
-                    };
+                    let text = format!("#{tag}\n");
                     if let Some(t) = self.active_tab_mut() {
                         t.editor = EditorState::new(Lines::from(text.as_str()));
                         t.editor.mode = EditorMode::Insert;
                     }
                     self.after_edit();
                 }
-                let col = template
-                    .lines()
-                    .next()
-                    .map(|l| l.chars().count())
-                    .unwrap_or(0);
                 if let Some(t) = self.active_tab_mut() {
-                    t.editor.cursor = Index2::new(0, col);
+                    t.editor.cursor = Index2::new(0, 0);
                 }
                 self.focus = Pane::Editor;
                 self.overlay = Overlay::None;

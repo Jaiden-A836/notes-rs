@@ -62,8 +62,6 @@ pub struct Editor {
     pub keys: EditorKeys,
     /// Idle time before a dirty tab is written, in milliseconds.
     pub autosave_ms: u64,
-    /// Initial body of a new note (empty by default). The file is always named `untitled`.
-    pub template: String,
     pub wrap: bool,
     pub highlight: Highlight,
     /// Maximum text column width in cells; `0` = full editor width.
@@ -79,7 +77,6 @@ impl Default for Editor {
         Editor {
             keys: EditorKeys::Emacs,
             autosave_ms: 500,
-            template: String::new(),
             wrap: true,
             highlight: Highlight::Color,
             width: 72,

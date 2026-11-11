@@ -144,7 +144,6 @@ impl App {
                 Err(e) => self.fail("rename", e),
             },
             PromptKind::NewRoot(parent) => self.add_new_root(&parent, &text),
-            PromptKind::Template => self.set_template(&text),
             PromptKind::Export(paths) => {
                 if text.is_empty() {
                     self.set_status(StatusKind::Info, "export cancelled".into());

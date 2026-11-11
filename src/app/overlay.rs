@@ -30,8 +30,6 @@ pub enum PromptKind {
     RenameFolder(PathBuf),
     /// Create `parent/<name>` from the folder browser and add it as a root.
     NewRoot(PathBuf),
-    /// New-note template (settings page).
-    Template,
     /// Rename this note's file. The prompt shows the name without `.md`.
     RenameNote(PathBuf),
     /// Copy these notes into a directory the user types.

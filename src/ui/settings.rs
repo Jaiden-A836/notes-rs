@@ -117,19 +117,6 @@ pub(super) fn draw_settings_page(
                 let r = push(&mut spans, " › ".into(), off, &mut x);
                 hits.settings_controls.push((i, 1, r));
             }
-            SettingKind::Text(value) => {
-                let label = format!("{:<w$}", truncate(&row.label, LABEL_W), w = LABEL_W);
-                push(&mut spans, label, Style::new(), &mut x);
-                let avail = w.saturating_sub(LABEL_W + 10);
-                let rect = push(
-                    &mut spans,
-                    format!(" {} ", truncate(value, avail)),
-                    on,
-                    &mut x,
-                );
-                hits.settings_controls.push((i, 0, rect));
-                push(&mut spans, "  edit…".into(), off, &mut x);
-            }
             SettingKind::Root(count) => {
                 let x_btn = if app.cfg.roots_fixed { "" } else { " × " };
                 let right = count.chars().count() + 2 + x_btn.len();

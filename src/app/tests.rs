@@ -265,7 +265,7 @@ fn ctrl_t_from_editor_creates_a_note_in_the_current_folder() {
     app.on_key(ctrl('t'));
     assert_eq!(app.store.notes.len(), 2);
     let tab = &app.tabs[app.active];
-    assert_eq!(tab.editor.lines.to_string(), Editor::default().template);
+    assert!(tab.editor.lines.to_string().is_empty());
     assert_eq!(tab.path, f.dir.join("untitled.md"));
     assert_eq!(app.store.notes[0].file_title(), "untitled");
     assert!(tab.pinned);

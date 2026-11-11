@@ -113,11 +113,6 @@ impl App {
                     SettingId::Autosave,
                     SettingKind::Number(format!("{} ms", e.autosave_ms)),
                 ),
-                row(
-                    "new note template",
-                    SettingId::Template,
-                    SettingKind::Text(format!("{:?}", e.template)),
-                ),
                 choice(
                     "wrap long lines",
                     SettingId::Wrap,
@@ -358,10 +353,6 @@ impl App {
                 self.set_choice(row.id, next);
             }
             SettingKind::Number(_) => self.step_number(row.id, delta),
-            SettingKind::Text(_) => {
-                self.prompt = single_line(&self.cfg.editor.template.replace('\n', "\\n"));
-                self.overlay = Overlay::Prompt(PromptKind::Template);
-            }
             SettingKind::Action => self.prompt_add_root(),
             SettingKind::Root(_) | SettingKind::Info(_) => {}
         }
@@ -404,9 +395,5 @@ impl App {
             };
             t.editor.selection = None;
         }
-    }
-
-    pub(in crate::app) fn set_template(&mut self, text: &str) {
-        self.cfg.editor.template = text.replace("\\n", "\n");
     }
 }

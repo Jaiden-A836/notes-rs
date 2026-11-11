@@ -122,7 +122,6 @@ pub(super) fn draw_prompt(
         PromptKind::NewFolder(d) => format!(" new folder in {} ", app.store.folder_label(d)),
         PromptKind::RenameFolder(d) => format!(" rename {} ", name(d)),
         PromptKind::NewRoot(p) => format!(" new folder in {} ", config::contract_tilde(p)),
-        PromptKind::Template => " new note template (\\n for newline) ".to_string(),
         PromptKind::RenameNote(_) => " rename note ".to_string(),
         PromptKind::Export(p) => format!(
             " export {} {} to ",
