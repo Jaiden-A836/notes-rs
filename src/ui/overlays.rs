@@ -43,28 +43,32 @@ pub(super) fn draw_confirm(
                 .unwrap_or_default()
         ),
         ConfirmAction::ClearNoteBody => {
-            "clear the ENTIRE note body? (ctrl+z undoes after)".to_string()
+            "clear the ENTIRE note body?\n(ctrl+z undoes after)".to_string()
         }
         ConfirmAction::ReplaceNoteBody(text) => {
             if text.is_empty() {
-                "replace the ENTIRE note with nothing? (ctrl+z undoes after)".to_string()
+                "replace the ENTIRE note with nothing?\n(ctrl+z undoes after)".to_string()
             } else {
                 let lines = text.lines().count().max(1);
                 let chars = text.chars().count();
                 format!(
-                    "replace the ENTIRE note with {lines} line{} / {chars} char{}? (ctrl+z undoes after)",
+                    "replace the ENTIRE note with:\n{lines} line{} · {chars} char{}\n(ctrl+z undoes after)",
                     if lines == 1 { "" } else { "s" },
                     if chars == 1 { "" } else { "s" },
                 )
             }
         }
     };
-    let yes = " y yes ";
-    let no = " esc no ";
-    let w = (question.chars().count() as u16 + 4)
-        .max(yes.len() as u16 + no.len() as u16 + 6)
-        .min(area.width);
-    let rect = centered(area, w, 4);
+    let yes = " enter / y · yes ";
+    let no = " n / esc · no ";
+    let w = area
+        .width
+        .min(56)
+        .max(yes.len() as u16 + no.len() as u16 + 6);
+    let wrap_w = (w as usize).saturating_sub(4).max(12);
+    let lines = wrap_text(&question, wrap_w);
+    let h = (lines.len() as u16 + 4).min(area.height);
+    let rect = centered(area, w, h);
     f.render_widget(Clear, rect);
     let block = Block::new()
         .borders(Borders::ALL)
@@ -75,18 +79,19 @@ pub(super) fn draw_confirm(
     f.render_widget(block, rect);
     hits.overlay = rect;
     hits.overlay_rows.clear();
-    f.render_widget(
-        Span::styled(
-            format!(
-                " {}",
-                truncate(&question, (inner.width as usize).saturating_sub(2))
-            ),
+    let text_h = inner.height.saturating_sub(2);
+    let mut para = Vec::with_capacity(lines.len());
+    for line in lines.iter().take(text_h as usize) {
+        para.push(Line::from(Span::styled(
+            format!(" {line}"),
             Style::new().fg(text_primary()),
-        ),
-        Rect::new(inner.x, inner.y, inner.width, 1),
+        )));
+    }
+    f.render_widget(
+        Paragraph::new(para),
+        Rect::new(inner.x, inner.y, inner.width, text_h),
     );
-    // Buttons on the second row: `y yes` (error-colored) and `esc no`.
-    let by = inner.y + 1;
+    let by = inner.y + text_h;
     let yes_rect = Rect::new(inner.x + 1, by, yes.len() as u16, 1);
     let no_rect = Rect::new(yes_rect.right() + 2, by, no.len() as u16, 1);
     f.render_widget(
@@ -128,29 +133,37 @@ pub(super) fn draw_prompt(
             p.len(),
             if p.len() == 1 { "note" } else { "notes" }
         ),
-        PromptKind::ReplaceNote => " REPLACE ALL TEXT in this note (then confirms) ".to_string(),
+        PromptKind::ReplaceNote => " REPLACE ALL TEXT · then confirms ".to_string(),
     };
     let tall = matches!(kind, PromptKind::NewNotes(_) | PromptKind::ReplaceNote);
-    let rect = centered(area, 60, if tall { 12 } else { 3 });
-    f.render_widget(Clear, rect);
-    let hint = if tall {
-        " ctrl+enter or ctrl+s · esc cancel "
+    let replace = matches!(kind, PromptKind::ReplaceNote);
+    let (ok_label, hint) = if replace {
+        (
+            "replace",
+            " enter replace · shift+enter newline · or click ",
+        )
+    } else if tall {
+        ("create", " enter newline · ctrl+s / click create ")
     } else {
-        " enter ok · esc cancel "
+        ("ok", " enter ok · esc cancel · or click ")
     };
+    let rect = centered(area, if tall { 72 } else { 60 }, if tall { 16 } else { 5 });
+    f.render_widget(Clear, rect);
     let block = overlay_block(title, hint.into());
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     hits.overlay = rect;
-    if inner.width < 3 || inner.height == 0 {
+    if inner.width < 3 || inner.height < 2 {
         return;
     }
-    let field = if tall {
-        Rect::new(inner.x + 1, inner.y, inner.width - 2, inner.height)
+    let field_h = if tall {
+        inner.height.saturating_sub(2)
     } else {
-        Rect::new(inner.x + 1, inner.y, inner.width - 2, 1)
+        1
     };
-    render_field(f, &mut app.prompt, field);
+    let field = Rect::new(inner.x + 1, inner.y, inner.width.saturating_sub(2), field_h);
+    render_field_wrap(f, &mut app.prompt, field, tall);
+    draw_prompt_buttons(f, inner, hits, ok_label);
 }
 
 pub(super) fn draw_picker(

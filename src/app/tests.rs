@@ -294,8 +294,10 @@ fn confirm_overlay_swallows_pane_keys() {
     app.focus = Pane::List;
     app.overlay = Overlay::Confirm(ConfirmAction::Purge(PathBuf::from("/nope")));
     app.on_key(key(KeyCode::Char('j')));
-    assert_eq!(app.overlay, Overlay::None);
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
     assert_eq!(app.list_sel, 0);
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.overlay, Overlay::None);
     app.on_key(key(KeyCode::Char('j')));
     assert_eq!(app.list_sel, 1);
 }
@@ -983,11 +985,8 @@ fn dest_allowed_rejects_the_same_folder() {
     ));
 }
 
-fn ctrl_shift(c: char) -> KeyEvent {
-    KeyEvent::new(
-        KeyCode::Char(c),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    )
+fn ctrl_alt(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
 #[test]
@@ -1077,23 +1076,23 @@ fn replace_note_prompt_confirms_before_replacing() {
     let mut f = fixture(&[("plan.md", "# Plan\nold\n")]);
     let app = &mut f.app;
     open_pinned(app, "plan.md");
-    app.on_key(ctrl_shift('r'));
+    app.on_key(ctrl_alt('r'));
     assert!(matches!(
         app.overlay,
         Overlay::Prompt(PromptKind::ReplaceNote)
     ));
     app.prompt = multi_line("# New\nbody");
-    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    app.on_key(key(KeyCode::Enter));
     let Overlay::Confirm(ConfirmAction::ReplaceNoteBody(text)) = app.overlay.clone() else {
         panic!("expected replace confirm");
     };
     assert!(text.contains("# New"));
     app.on_key(key(KeyCode::Esc));
     assert_eq!(line(app, 0), "# Plan");
-    app.on_key(ctrl_shift('r'));
+    app.on_key(key(KeyCode::F(4)));
     app.prompt = multi_line("# New\nbody");
-    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    app.on_key(key(KeyCode::Char('y')));
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(line(app, 0), "# New");
     assert_eq!(line(app, 1), "body");
     app.on_key(ctrl('z'));

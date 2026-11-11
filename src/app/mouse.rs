@@ -268,17 +268,40 @@ impl App {
         match self.overlay.clone() {
             Overlay::Confirm(action) => {
                 if down {
-                    // Row 0 is `yes`, row 1 is `no`; anything else cancels.
-                    let hit = self.hits.overlay_row(pos);
-                    self.overlay = Overlay::None;
-                    if hit == Some(0) {
-                        self.run_confirm(action);
+                    // Row 0 is `yes`, row 1 is `no`; click outside cancels.
+                    match self.hits.overlay_row(pos) {
+                        Some(0) => {
+                            self.overlay = Overlay::None;
+                            self.run_confirm(action);
+                        }
+                        Some(1) => self.overlay = Overlay::None,
+                        _ if !self.hits.overlay.contains(pos) => self.overlay = Overlay::None,
+                        _ => {}
                     }
                 }
             }
-            Overlay::Prompt(_) => {
-                if down && !self.hits.overlay.contains(pos) {
-                    self.overlay = Overlay::None;
+            Overlay::Prompt(kind) => {
+                if !down {
+                    return;
+                }
+                // Row 0 is ok/replace/create, row 1 is cancel.
+                match self.hits.overlay_row(pos) {
+                    Some(0) => self.submit_prompt(kind),
+                    Some(1) => {
+                        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
+                            Overlay::Browse
+                        } else {
+                            Overlay::None
+                        };
+                    }
+                    _ if !self.hits.overlay.contains(pos) => {
+                        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
+                            Overlay::Browse
+                        } else {
+                            Overlay::None
+                        };
+                    }
+                    _ => {}
                 }
             }
             Overlay::Picker(notes) => {

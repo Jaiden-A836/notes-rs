@@ -181,7 +181,7 @@ impl App {
                     EditorKeys::Emacs => &[
                         ("find in note", "ctrl+s"),
                         ("select all note text", "ctrl+a"),
-                        ("replace all note text", "ctrl+shift+r"),
+                        ("replace all note text", "ctrl+alt+r · F4"),
                         ("undo / redo", "ctrl+z · ctrl+u / ctrl+r"),
                         ("word back / forward", "alt+b / alt+f"),
                     ],
@@ -189,7 +189,7 @@ impl App {
                         ("insert", "i a I A o O"),
                         ("normal · then back to list", "esc"),
                         ("select all note text", "ctrl+a"),
-                        ("replace all note text", "ctrl+shift+r"),
+                        ("replace all note text", "ctrl+alt+r · F4"),
                         ("undo / redo / repeat", "ctrl+z · u · ctrl+r · ."),
                         ("search", "/ n N"),
                     ],
@@ -201,6 +201,10 @@ impl App {
                 rows.push(info(
                     "wheel / drag",
                     "scroll · drag-select text (copied on release)".into(),
+                ));
+                rows.push(info(
+                    "overlays",
+                    "click yes/no · ok/replace/cancel buttons".into(),
                 ));
                 rows.push(info("shift+drag", "the terminal's own selection".into()));
                 rows.push(info("drag the │ line", "resize the sidebar".into()));

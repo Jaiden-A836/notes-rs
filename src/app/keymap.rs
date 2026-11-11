@@ -154,7 +154,7 @@ pub const BINDINGS: &[Binding] = &[
         Global,
         Action::ReplaceNote,
         "replace_note",
-        "ctrl+shift+r",
+        "ctrl+alt+r · F4",
         "replace all note text (confirms)",
     ),
     bind(
@@ -199,7 +199,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(Editor, "ctrl+a", "select all note text"),
     doc(
         Editor,
-        "ctrl+shift+r",
+        "ctrl+alt+r · F4",
         "replace all note text (prompt + confirm)",
     ),
     doc(Editor, "ctrl+z", "undo"),
@@ -392,7 +392,7 @@ impl Keymap {
     ///
     /// A binding that asks for Shift explicitly wins over one that does not. Otherwise Shift
     /// is ignored, so `F2` works whatever the layout puts behind it. Letters match
-    /// case-insensitively so `ctrl+shift+r` still fires when the terminal reports `R`.
+    /// case-insensitively so `ctrl+alt+r` still fires when the terminal reports `R`.
     pub fn action(&self, k: &KeyEvent) -> Option<Action> {
         let mask = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT;
         let mods = k.modifiers & mask;
@@ -506,6 +506,17 @@ mod tests {
         assert_eq!(
             km.action(&ev(KeyCode::Char(','), KeyModifiers::ALT)),
             Some(Action::PrevTab)
+        );
+        assert_eq!(
+            km.action(&ev(
+                KeyCode::Char('r'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT
+            )),
+            Some(Action::ReplaceNote)
+        );
+        assert_eq!(
+            km.action(&ev(KeyCode::F(4), KeyModifiers::NONE)),
+            Some(Action::ReplaceNote)
         );
         assert_eq!(km.action(&ev(KeyCode::Char('t'), KeyModifiers::NONE)), None);
     }

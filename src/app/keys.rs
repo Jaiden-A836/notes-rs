@@ -55,19 +55,35 @@ impl App {
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match self.overlay.clone() {
-            Overlay::Confirm(action) => {
-                self.overlay = Overlay::None;
-                if k.code == KeyCode::Char('y') {
+            Overlay::Confirm(action) => match k.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                    self.overlay = Overlay::None;
                     self.run_confirm(action);
                 }
-            }
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    self.overlay = Overlay::None;
+                }
+                _ => {}
+            },
             Overlay::Prompt(kind) => {
-                let multiline = matches!(kind, PromptKind::NewNotes(_) | PromptKind::ReplaceNote);
-                let submit = (matches!(k.code, KeyCode::Enter)
-                    && (!multiline || ctrl || k.modifiers.contains(KeyModifiers::ALT)))
-                    || (multiline
-                        && ctrl
-                        && matches!(k.code, KeyCode::Char('s') | KeyCode::Char('S')));
+                let replace = matches!(kind, PromptKind::ReplaceNote);
+                let multiline = matches!(kind, PromptKind::NewNotes(_)) || replace;
+                let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+                // Replace: Enter submits (shift+enter = newline). Other tall prompts keep
+                // Enter as newline and submit via ctrl+s / click. Single-line: Enter submits.
+                let submit = match k.code {
+                    KeyCode::Enter if replace && !shift => true,
+                    KeyCode::Enter if !multiline => true,
+                    KeyCode::Enter
+                        if multiline
+                            && !replace
+                            && (ctrl || k.modifiers.contains(KeyModifiers::ALT)) =>
+                    {
+                        true
+                    }
+                    KeyCode::Char('s' | 'S') if multiline && ctrl => true,
+                    _ => false,
+                };
                 match k.code {
                     KeyCode::Esc => {
                         // A folder prompt opened from the browser returns to it.
@@ -76,6 +92,11 @@ impl App {
                         } else {
                             Overlay::None
                         };
+                    }
+                    KeyCode::Enter if replace && shift => {
+                        let plain = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+                        self.query_handler
+                            .on_event(Event::Key(plain), &mut self.prompt);
                     }
                     _ if submit => self.submit_prompt(kind),
                     _ => self.query_handler.on_event(Event::Key(k), &mut self.prompt),
@@ -541,7 +562,7 @@ impl App {
         tab.editor.cursor = Index2::new(last_row, last_col);
         self.set_status(
             StatusKind::Info,
-            "all text selected · typing needs confirm · ctrl+shift+r replaces safely".into(),
+            "all text selected · typing needs confirm · ctrl+alt+r / F4 replaces safely".into(),
         );
     }
 
