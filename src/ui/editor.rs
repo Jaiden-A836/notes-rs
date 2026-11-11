@@ -49,17 +49,26 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     let native = app.cfg.editor.cursor != config::CursorShape::Drawn;
     let show_numbers = app.cfg.editor.line_numbers;
     let tab = app.active_tab_mut().expect("checked above");
-    // Keep hit-testing aligned with edtui's content area (after the gutter).
+    // Park the gutter in the left inset so numbers sit left of the prose column
+    // instead of stealing width from it (matches edtui: digits + one gap cell).
     let gutter = if show_numbers {
         (tab.editor.lines.len().max(1).to_string().len() + 1) as u16
     } else {
         0
     };
-    hits.editor = Rect::new(
-        inner.x + gutter,
+    let start_x = inner.x.saturating_sub(gutter).max(area.x);
+    let editor_area = Rect::new(
+        start_x,
         inner.y,
-        inner.width.saturating_sub(gutter),
+        (inner.x + inner.width).saturating_sub(start_x),
         inner.height,
+    );
+    // Hit-testing matches edtui's text column (after the gutter).
+    hits.editor = Rect::new(
+        start_x + gutter,
+        editor_area.y,
+        editor_area.width.saturating_sub(gutter),
+        editor_area.height,
     );
     let cursor = if focused && !native {
         emphasis_style()
@@ -81,7 +90,7 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     if show_numbers {
         view = view.line_numbers(edtui::LineNumbers::Absolute);
     }
-    view.render(inner, f.buffer_mut());
+    view.render(editor_area, f.buffer_mut());
     if focused
         && native
         && let Some(pos) = tab.editor.cursor_screen_position()
