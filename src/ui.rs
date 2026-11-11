@@ -18,8 +18,8 @@ use crate::note::Note;
 /// Semantic roles (background/surface/border/text/accent) so the look can be adjusted
 /// from one place instead of hardcoded colors scattered through the UI modules.
 pub mod theme {
-    //! Shared Industrial Forge theme (see `forge-tui`).
-    pub use forge_tui::theme::*;
+    //! Shared Industrial Forge theme (see `forge-ui`).
+    pub use forge_ui::theme::*;
 }
 use theme::*;
 

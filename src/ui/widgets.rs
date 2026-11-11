@@ -10,7 +10,7 @@ use ratatui::widgets::Widget;
 use super::Hits;
 use super::theme::*;
 
-pub(crate) use forge_tui::widgets::{centered, overlay_block, truncate, wrap_text};
+pub(crate) use forge_ui::widgets::{centered, overlay_block, truncate, wrap_text};
 
 pub(crate) fn field_theme() -> EditorTheme<'static> {
     EditorTheme::default()
