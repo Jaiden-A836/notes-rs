@@ -1000,6 +1000,49 @@ fn ctrl_a_selects_all_note_text_in_emacs() {
     assert!(App::selection_covers_note(&app.tabs[0].editor));
     let sel = app.tabs[0].editor.selection.as_ref().expect("selection");
     assert_eq!(sel.start(), Index2::new(0, 0));
+    assert_ne!(
+        app.status_text().map(|(_, t)| t),
+        Some("copied to clipboard")
+    );
+}
+
+#[test]
+fn select_all_mouse_up_without_drag_does_not_copy() {
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
+    let app = &mut f.app;
+    app.sidebar = false;
+    open_pinned(app, "plan.md");
+    let mut term = ratatui::Terminal::new(TestBackend::new(100, 20)).unwrap();
+    term.draw(|fr| app.hits = crate::ui::draw(fr, app)).unwrap();
+    app.on_key(ctrl('a'));
+    assert!(App::selection_covers_note(&app.tabs[0].editor));
+    let (x, y) = (app.hits.editor.x + 1, app.hits.editor.y);
+    app.on_mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(App::selection_covers_note(&app.tabs[0].editor));
+    assert_ne!(
+        app.status_text().map(|(_, t)| t),
+        Some("copied to clipboard")
+    );
+}
+
+#[test]
+fn drag_select_copies_on_release() {
+    let mut f = fixture(&[("a.md", "# A\n\nline one here\n")]);
+    let app = &mut f.app;
+    app.sidebar = false;
+    open_pinned(app, "a.md");
+    drag_select(app, 2, 8);
+    assert_eq!(
+        app.status_text().map(|(_, t)| t),
+        Some("copied to clipboard")
+    );
 }
 
 #[test]

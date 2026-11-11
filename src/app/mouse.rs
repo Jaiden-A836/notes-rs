@@ -225,10 +225,16 @@ impl App {
     /// Forward a mouse event to the active editor. edtui enters `Visual` on drag (re-entering
     /// it would restart the selection, so it stays until the button is released) and falls
     /// back to `Normal` on the next click. The emacs keymap has no bindings in either mode,
-    /// so under emacs keys the editor is put back into `Insert` on click and on release; the
-    /// selection itself is mode-independent and, like in a terminal, is copied on release.
+    /// so under emacs keys the editor is put back into `Insert` on click and on release.
+    /// Drag-highlights copy on release; keyboard select-all does not.
     fn editor_mouse(&mut self, m: MouseEvent) {
         let keys = self.keys;
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => self.editor_text_drag = false,
+            MouseEventKind::Drag(MouseButton::Left) => self.editor_text_drag = true,
+            _ => {}
+        }
+        let dragged = self.editor_text_drag;
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -236,7 +242,7 @@ impl App {
         let mut copied = false;
         match m.kind {
             MouseEventKind::Up(MouseButton::Left) => {
-                if let Some(sel) = t.editor.selection.clone() {
+                if dragged && let Some(sel) = t.editor.selection.clone() {
                     t.editor.execute(CopySelection);
                     t.editor.selection = Some(sel);
                     copied = true;
@@ -249,6 +255,9 @@ impl App {
                 t.editor.mode = EditorMode::Insert;
             }
             _ => {}
+        }
+        if matches!(m.kind, MouseEventKind::Up(MouseButton::Left)) {
+            self.editor_text_drag = false;
         }
         if copied {
             self.set_status(StatusKind::Info, "copied to clipboard".into());

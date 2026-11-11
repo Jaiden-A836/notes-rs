@@ -518,11 +518,12 @@ impl App {
         self.select_all_visible();
     }
 
-    /// Select every character of the open note.
+    /// Select every character of the open note. Does not copy; use ctrl+c or drag-select.
     pub(super) fn select_editor_all(&mut self) {
         if self.tab_in_trash(self.active) {
             return;
         }
+        self.editor_text_drag = false;
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

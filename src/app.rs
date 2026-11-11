@@ -324,6 +324,8 @@ pub struct App {
     pub sidebar_drag: Option<u16>,
     /// Internal list drag (TUI mouse only; not desktop-native DnD).
     pub drag: Option<Drag>,
+    /// True after an editor text drag; mouse-up copies only when this is set.
+    editor_text_drag: bool,
     session_ready: bool,
     session_warned: bool,
     quit: bool,
@@ -436,6 +438,7 @@ impl App {
             last_click: None,
             sidebar_drag: None,
             drag: None,
+            editor_text_drag: false,
             session_ready: false,
             session_warned: false,
             quit: false,

@@ -200,7 +200,7 @@ impl App {
                 rows.push(info("right-click", "context menu".into()));
                 rows.push(info(
                     "wheel / drag",
-                    "scroll · select text (copied on release)".into(),
+                    "scroll · drag-select text (copied on release)".into(),
                 ));
                 rows.push(info("shift+drag", "the terminal's own selection".into()));
                 rows.push(info("drag the │ line", "resize the sidebar".into()));
