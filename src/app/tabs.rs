@@ -95,6 +95,22 @@ impl App {
             self.activate_tab((self.active + self.tabs.len() - 1) % self.tabs.len());
         }
     }
+
+    /// Horizontal scroll over the tab strip: overflow jump when clipped, else prev/next.
+    pub(super) fn scroll_tabs(&mut self, dir: isize) {
+        if dir > 0 {
+            if let Some((i, _)) = self.hits.tab_overflow_right {
+                self.activate_tab(i);
+            } else {
+                self.next_tab();
+            }
+        } else if let Some((i, _)) = self.hits.tab_overflow_left {
+            self.activate_tab(i);
+        } else {
+            self.prev_tab();
+        }
+    }
+
     pub(super) fn pin_active(&mut self) {
         if let Some(t) = self.active_tab_mut()
             && !t.pinned

@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
     f.render_widget(Block::new().style(Style::new().bg(surface())), area);
+    hits.tabs_bar = area;
     let dim_s = Style::new().fg(muted());
     let plus = " + ";
     let width = area.width as usize;
@@ -103,8 +104,10 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
 
     let mut spans: Vec<Span> = Vec::new();
     let mut x = area.x;
+    let chev_s = Style::new().fg(accent()).bg(surface_raised());
     if start > 0 {
-        spans.push(Span::styled("‹", dim_s));
+        spans.push(Span::styled("‹", chev_s));
+        hits.tab_overflow_left = Some((start - 1, Rect::new(x, area.y, 1, 1)));
         x += 1;
     }
     for (i, (item, w)) in items.into_iter().enumerate() {
@@ -124,7 +127,8 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
         x += w as u16;
     }
     if end + 1 < n {
-        spans.push(Span::styled("›", dim_s));
+        spans.push(Span::styled("›", chev_s));
+        hits.tab_overflow_right = Some((end + 1, Rect::new(x, area.y, 1, 1)));
         x += 1;
     }
     let used = (x - area.x) as usize;

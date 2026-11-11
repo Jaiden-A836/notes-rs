@@ -91,6 +91,26 @@ impl App {
             return;
         }
         match m.kind {
+            // Horizontal scroll (trackpad / tilt wheel) over the tab strip.
+            MouseEventKind::ScrollRight if self.hits.tabs_bar.contains(pos) => {
+                self.scroll_tabs(1);
+            }
+            MouseEventKind::ScrollLeft if self.hits.tabs_bar.contains(pos) => {
+                self.scroll_tabs(-1);
+            }
+            // Shift+vertical wheel is the usual mouse stand-in for horizontal scroll.
+            MouseEventKind::ScrollDown
+                if self.hits.tabs_bar.contains(pos)
+                    && m.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.scroll_tabs(1);
+            }
+            MouseEventKind::ScrollUp
+                if self.hits.tabs_bar.contains(pos)
+                    && m.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.scroll_tabs(-1);
+            }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let dir: isize = if m.kind == MouseEventKind::ScrollDown {
                     1
@@ -365,6 +385,16 @@ impl App {
         let row = |rects: &[Rect]| rects.iter().position(|r| r.contains(pos));
         if let Some(i) = row(&h.popup_rows) {
             return Some(Target::PopupRow(i));
+        }
+        if let Some(&(i, r)) = h.tab_overflow_left.as_ref()
+            && r.contains(pos)
+        {
+            return Some(Target::Tab(i));
+        }
+        if let Some(&(i, r)) = h.tab_overflow_right.as_ref()
+            && r.contains(pos)
+        {
+            return Some(Target::Tab(i));
         }
         if let Some(&(i, _)) = h.tabs.iter().find(|(_, r)| r.contains(pos)) {
             return Some(Target::Tab(i));
