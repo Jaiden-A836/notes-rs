@@ -927,6 +927,8 @@ fn tab_menu_copies_note_contents() {
         panic!("tab menu did not open");
     };
     assert!(menu.items.iter().any(|i| i.label == "copy note contents"));
+    assert!(menu.items.iter().any(|i| i.label == "replace all text…"));
+    assert!(menu.items.iter().any(|i| i.label == "backlinks"));
     app.on_key(key(KeyCode::Char('c')));
     assert_eq!(app.status_text().map(|(_, t)| t), Some("note copied"));
 }

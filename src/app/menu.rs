@@ -1,4 +1,7 @@
 //! Right-click context menu: building, running, key handling.
+//!
+//! Note-target menus (tab, list row, editor) compose from shared builders so a
+//! new note action is added once and appears everywhere that targets a note.
 
 use super::*;
 
@@ -42,9 +45,9 @@ pub enum MenuAction {
     Copy,
     Paste,
     SelectAll,
-    ReplaceNote,
+    ReplaceNote(PathBuf),
     TogglePreview,
-    Backlinks,
+    Backlinks(PathBuf),
     InsertTag,
     SortBy(SortMode),
     Settings,
@@ -74,32 +77,149 @@ fn item(label: &str, key: Option<char>, action: MenuAction) -> MenuItem {
     }
 }
 
+/// Which shared note actions to include for a note target.
+#[derive(Clone, Copy)]
+struct NoteMenu {
+    /// `open in new tab`
+    open: bool,
+    /// rename / move / duplicate / trash-or-restore
+    manage: bool,
+    /// `replace all text…` (skipped for trash notes)
+    replace: bool,
+    /// `copy note contents` (editor selection-copy already covers this)
+    copy_contents: bool,
+    /// `copy file path`
+    copy_path: bool,
+    /// `backlinks`
+    backlinks: bool,
+}
+
+impl NoteMenu {
+    const TAB: Self = Self {
+        open: false,
+        manage: true,
+        replace: true,
+        copy_contents: true,
+        copy_path: true,
+        backlinks: true,
+    };
+
+    const LIST: Self = Self {
+        open: true,
+        manage: true,
+        replace: true,
+        copy_contents: true,
+        copy_path: true,
+        backlinks: true,
+    };
+
+    const EDITOR: Self = Self {
+        open: false,
+        manage: true,
+        replace: true,
+        copy_contents: false,
+        copy_path: true,
+        backlinks: true,
+    };
+}
+
+/// Shared note-target actions. Tab / list / editor menus all call this.
+fn note_items(path: PathBuf, trash: bool, which: NoteMenu) -> Vec<MenuItem> {
+    use MenuAction as A;
+    let mut items = Vec::new();
+    if which.open && !trash {
+        items.push(item(
+            "open in new tab",
+            Some('o'),
+            A::OpenPinned(path.clone()),
+        ));
+    }
+    if which.replace && !trash {
+        items.push(item(
+            "replace all text…",
+            Some('R'),
+            A::ReplaceNote(path.clone()),
+        ));
+    }
+    if which.manage {
+        items.push(item("rename…", None, A::RenameNote(path.clone())));
+        items.push(item(
+            "move to folder…",
+            Some('m'),
+            A::MoveNote(path.clone()),
+        ));
+        items.push(item("duplicate", Some('u'), A::DuplicateNote(path.clone())));
+        if trash {
+            items.push(item("restore", Some('r'), A::RestoreNote(path.clone())));
+            items.push(item(
+                "delete permanently…",
+                Some('d'),
+                A::PurgeNote(path.clone()),
+            ));
+        } else {
+            items.push(item("trash", Some('d'), A::TrashNote(path.clone())));
+        }
+    }
+    if which.copy_contents {
+        items.push(item(
+            "copy note contents",
+            Some('c'),
+            A::CopyNotes(vec![path.clone()]),
+        ));
+    }
+    if which.copy_path {
+        items.push(item("copy file path", Some('y'), A::CopyPath(path.clone())));
+    }
+    if which.backlinks {
+        items.push(item("backlinks", Some('b'), A::Backlinks(path)));
+    }
+    items
+}
+
+fn editor_edit_items(live: bool) -> Vec<MenuItem> {
+    use MenuAction as A;
+    vec![
+        item("cut", Some('x'), A::Cut),
+        item("copy", Some('c'), A::Copy),
+        item("paste", Some('v'), A::Paste),
+        item("select all", Some('a'), A::SelectAll),
+        item("insert tag…", Some('#'), A::InsertTag),
+        item(
+            if live { "source mode" } else { "live preview" },
+            Some('l'),
+            A::TogglePreview,
+        ),
+    ]
+}
+
+fn tab_chrome_items(i: usize, pinned: bool) -> Vec<MenuItem> {
+    use MenuAction as A;
+    vec![
+        item("close", Some('w'), A::CloseTab(i)),
+        item("close others", None, A::CloseOthers(i)),
+        item("close all", None, A::CloseAll),
+        item(
+            if pinned {
+                "unpin (make preview)"
+            } else {
+                "pin"
+            },
+            Some('p'),
+            A::TogglePin(i),
+        ),
+    ]
+}
+
 impl App {
     /// Build the right-click menu for whatever is under `pos`.
     pub(super) fn menu_at(&self, pos: Position) -> Vec<MenuItem> {
         use MenuAction as A;
         if let Some(&(i, _)) = self.hits.tabs.iter().find(|(_, r)| r.contains(pos)) {
             let tab = &self.tabs[i];
-            return vec![
-                item("close", Some('w'), A::CloseTab(i)),
-                item("close others", None, A::CloseOthers(i)),
-                item("close all", None, A::CloseAll),
-                item(
-                    if tab.pinned {
-                        "unpin (make preview)"
-                    } else {
-                        "pin"
-                    },
-                    Some('p'),
-                    A::TogglePin(i),
-                ),
-                item(
-                    "copy note contents",
-                    Some('c'),
-                    A::CopyNotes(vec![tab.path.clone()]),
-                ),
-                item("copy file path", Some('y'), A::CopyPath(tab.path.clone())),
-            ];
+            let trash = self.tab_in_trash(i);
+            let mut items = tab_chrome_items(i, tab.pinned);
+            items.extend(note_items(tab.path.clone(), trash, NoteMenu::TAB));
+            return items;
         }
         if let Some(i) = self.hits.tree_rows.iter().position(|r| r.contains(pos)) {
             return match self.tree_rows.get(self.tree_offset + i) {
@@ -180,7 +300,7 @@ impl App {
                 };
                 let mut items = vec![
                     item(&format!("move {n}"), Some('m'), A::MoveSelected),
-                    item(&format!("duplicate {n}"), Some('y'), A::DuplicateSelected),
+                    item(&format!("duplicate {n}"), Some('u'), A::DuplicateSelected),
                     item(&format!("export {n}"), Some('e'), A::ExportSelected),
                     item(
                         &format!("copy {n} notes' contents"),
@@ -192,53 +312,18 @@ impl App {
                 items.push(item("clear selection", None, A::ClearSelection));
                 return items;
             }
-            return if self.filter == Filter::Trash {
-                vec![
-                    item("restore", Some('r'), A::RestoreNote(path.clone())),
-                    item("rename…", Some('R'), A::RenameNote(path.clone())),
-                    item("move to folder…", Some('m'), A::MoveNote(path.clone())),
-                    item("duplicate", Some('y'), A::DuplicateNote(path.clone())),
-                    item("delete permanently…", Some('d'), A::PurgeNote(path.clone())),
-                    item(
-                        "copy note contents",
-                        Some('c'),
-                        A::CopyNotes(vec![path.clone()]),
-                    ),
-                    item("copy file path", Some('y'), A::CopyPath(path)),
-                ]
-            } else {
-                vec![
-                    item("open in new tab", Some('o'), A::OpenPinned(path.clone())),
-                    item("rename…", Some('R'), A::RenameNote(path.clone())),
-                    item("move to folder…", Some('m'), A::MoveNote(path.clone())),
-                    item("trash", Some('d'), A::TrashNote(path.clone())),
-                    item(
-                        "copy note contents",
-                        Some('c'),
-                        A::CopyNotes(vec![path.clone()]),
-                    ),
-                    item("copy file path", Some('y'), A::CopyPath(path)),
-                ]
-            };
+            let trash = self.filter == Filter::Trash;
+            return note_items(path, trash, NoteMenu::LIST);
         }
         if self.hits.editor.contains(pos) && !self.tabs.is_empty() {
             let live = self.active_tab().is_some_and(|t| t.preview);
             let reading_only = self.tab_in_trash(self.active);
+            let path = self.tabs[self.active].path.clone();
             let mut items = Vec::new();
             if !reading_only {
-                items.push(item("cut", Some('x'), A::Cut));
-                items.push(item("copy", Some('c'), A::Copy));
-                items.push(item("paste", Some('v'), A::Paste));
-                items.push(item("select all", Some('a'), A::SelectAll));
-                items.push(item("replace all text…", Some('R'), A::ReplaceNote));
-                items.push(item("insert tag…", Some('#'), A::InsertTag));
-                items.push(item(
-                    if live { "source mode" } else { "live preview" },
-                    Some('l'),
-                    A::TogglePreview,
-                ));
+                items.extend(editor_edit_items(live));
             }
-            items.push(item("backlinks", Some('b'), A::Backlinks));
+            items.extend(note_items(path, reading_only, NoteMenu::EDITOR));
             return items;
         }
         // Empty space: list body, tab bar, status bar.
@@ -371,7 +456,8 @@ impl App {
                 self.focus = Pane::Editor;
                 self.select_editor_all();
             }
-            A::ReplaceNote => {
+            A::ReplaceNote(p) => {
+                self.show_note(p, true);
                 self.focus = Pane::Editor;
                 self.open_replace_note();
             }
@@ -427,11 +513,7 @@ impl App {
                 self.focus = Pane::Editor;
                 self.toggle_preview();
             }
-            A::Backlinks => {
-                if let Some(p) = self.active_tab().map(|t| t.path.clone()) {
-                    self.open_backlinks(p);
-                }
-            }
+            A::Backlinks(p) => self.open_backlinks(p),
             A::InsertTag => {
                 self.focus = Pane::Editor;
                 if let Some(tab) = self.tabs.get_mut(self.active) {
