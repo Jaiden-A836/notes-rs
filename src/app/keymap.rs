@@ -147,8 +147,8 @@ pub const BINDINGS: &[Binding] = &[
         Global,
         Action::SelectAll,
         "select_all",
-        "ctrl+a · ctrl+shift+a",
-        "select all (list · note; emacs editor: ctrl+shift+a)",
+        "ctrl+a",
+        "select all (list · note)",
     ),
     bind(
         Global,
@@ -196,7 +196,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(Tree, "N / R / D", "new / rename / delete folder"),
     doc(Tree, "h / l", "list ← · filter → list"),
     doc(Editor, "ctrl+c", "copy the whole note, or the selection"),
-    doc(Editor, "ctrl+a · ctrl+shift+a", "select all note text"),
+    doc(Editor, "ctrl+a", "select all note text"),
     doc(
         Editor,
         "ctrl+shift+r",
@@ -392,7 +392,7 @@ impl Keymap {
     ///
     /// A binding that asks for Shift explicitly wins over one that does not. Otherwise Shift
     /// is ignored, so `F2` works whatever the layout puts behind it. Letters match
-    /// case-insensitively so `ctrl+shift+a` still fires when the terminal reports `A`.
+    /// case-insensitively so `ctrl+shift+r` still fires when the terminal reports `R`.
     pub fn action(&self, k: &KeyEvent) -> Option<Action> {
         let mask = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT;
         let mods = k.modifiers & mask;

@@ -991,14 +991,12 @@ fn ctrl_shift(c: char) -> KeyEvent {
 }
 
 #[test]
-fn ctrl_shift_a_selects_all_note_text_in_emacs() {
+fn ctrl_a_selects_all_note_text_in_emacs() {
     let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
     let app = &mut f.app;
     open_pinned(app, "plan.md");
     assert_eq!(app.keys, EditorKeys::Emacs);
     app.on_key(ctrl('a'));
-    assert!(app.tabs[0].editor.selection.is_none());
-    app.on_key(ctrl_shift('a'));
     assert!(App::selection_covers_note(&app.tabs[0].editor));
     let sel = app.tabs[0].editor.selection.as_ref().expect("selection");
     assert_eq!(sel.start(), Index2::new(0, 0));
@@ -1009,7 +1007,7 @@ fn typing_over_full_selection_requires_confirm() {
     let mut f = fixture(&[("plan.md", "# Plan\nkeep me\n")]);
     let app = &mut f.app;
     open_pinned(app, "plan.md");
-    app.on_key(ctrl_shift('a'));
+    app.on_key(ctrl('a'));
     app.on_key(key(KeyCode::Char('x')));
     assert!(matches!(
         app.overlay,
@@ -1019,7 +1017,7 @@ fn typing_over_full_selection_requires_confirm() {
     app.on_key(key(KeyCode::Esc));
     assert_eq!(app.overlay, Overlay::None);
     assert_eq!(line(app, 0), "# Plan");
-    app.on_key(ctrl_shift('a'));
+    app.on_key(ctrl('a'));
     app.on_key(key(KeyCode::Backspace));
     assert!(matches!(
         app.overlay,

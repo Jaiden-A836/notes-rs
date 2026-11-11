@@ -162,15 +162,8 @@ impl App {
             return;
         }
         if let Some(action) = self.keymap.action(&k) {
-            // Emacs keeps plain ctrl+a as beginning-of-line; ctrl+shift+a still selects all.
-            let emacs_bol = in_editor
-                && action == keymap::Action::SelectAll
-                && self.keys == EditorKeys::Emacs
-                && !k.modifiers.contains(KeyModifiers::SHIFT);
-            if !emacs_bol {
-                self.run_action(action);
-                return;
-            }
+            self.run_action(action);
+            return;
         }
         match k.code {
             KeyCode::Char('?') if !in_editor && !self.search_active => self.open_help(),
@@ -525,7 +518,7 @@ impl App {
         self.select_all_visible();
     }
 
-    /// Select every character of the open note. Emacs keeps plain `ctrl+a` as line start.
+    /// Select every character of the open note.
     pub(super) fn select_editor_all(&mut self) {
         if self.tab_in_trash(self.active) {
             return;
