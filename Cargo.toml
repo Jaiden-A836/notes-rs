@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "text-editors"]
 rust-version = "1.98"
 
 [dependencies]
-forge-ui = { path = "../forge-ui" }
+forge-ui = { git = "https://github.com/Jaiden-A836/forge-ui", rev = "e0170439ea095b980a7217e2b79cf195656fe4ba" }
 anyhow = "1"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
