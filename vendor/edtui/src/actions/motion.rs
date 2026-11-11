@@ -1,10 +1,11 @@
 use std::cmp::min;
 
 use crate::{
-    helper::{find_matching_bracket, skip_empty_lines},
+    helper::{char_width, find_matching_bracket, skip_empty_lines},
     state::selection::set_selection_with_lines,
+    view::line_wrapper::LineWrapper,
 };
-use jagged::Index2;
+use jagged::{index::RowIndex, Index2};
 
 use super::Execute;
 use crate::{
@@ -17,6 +18,7 @@ pub struct MoveForward(pub usize);
 
 impl Execute for MoveForward {
     fn execute(&mut self, state: &mut EditorState) {
+        state.view.preferred_visual_col = None;
         for _ in 0..self.0 {
             if state.cursor.col >= max_col(&state.lines, &state.cursor, state.mode) {
                 break;
@@ -34,6 +36,7 @@ pub struct MoveBackward(pub usize);
 
 impl Execute for MoveBackward {
     fn execute(&mut self, state: &mut EditorState) {
+        state.view.preferred_visual_col = None;
         for _ in 0..self.0 {
             if state.cursor.col == 0 {
                 break;
@@ -56,10 +59,9 @@ pub struct MoveUp(pub usize);
 impl Execute for MoveUp {
     fn execute(&mut self, state: &mut EditorState) {
         for _ in 0..self.0 {
-            if state.cursor.row == 0 {
+            if !move_visual_vertical(state, -1) {
                 break;
             }
-            state.cursor.row = state.cursor.row.saturating_sub(1);
         }
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
@@ -73,15 +75,172 @@ pub struct MoveDown(pub usize);
 impl Execute for MoveDown {
     fn execute(&mut self, state: &mut EditorState) {
         for _ in 0..self.0 {
-            if state.cursor.row >= state.lines.len().saturating_sub(1) {
+            if !move_visual_vertical(state, 1) {
                 break;
             }
-            state.cursor.row += 1;
         }
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+}
+
+/// Soft-wrap-aware vertical motion. When wrapping is off or the viewport width is
+/// unknown, falls back to logical-line movement (preserving buffer column).
+fn move_visual_vertical(state: &mut EditorState, dir: isize) -> bool {
+    let width = state.view.screen_area.width as usize;
+    if !state.view.wrap || width == 0 {
+        return move_logical_vertical(state, dir);
+    }
+
+    let preferred = state
+        .view
+        .preferred_visual_col
+        .unwrap_or_else(|| visual_col(state));
+    state.view.preferred_visual_col = Some(preferred);
+
+    let Some((seg, bps)) = wrap_segment(state, state.cursor.row, state.cursor.col, width) else {
+        return move_logical_vertical(state, dir);
+    };
+
+    if dir > 0 {
+        if seg + 1 < bps.len() {
+            place_on_wrap_segment(state, state.cursor.row, seg + 1, &bps, preferred, width);
+            return true;
+        }
+        if state.cursor.row >= state.lines.len().saturating_sub(1) {
+            return false;
+        }
+        let row = state.cursor.row + 1;
+        let bps = wrap_breaks(state, row, width);
+        place_on_wrap_segment(state, row, 0, &bps, preferred, width);
+        true
+    } else {
+        if seg > 0 {
+            place_on_wrap_segment(state, state.cursor.row, seg - 1, &bps, preferred, width);
+            return true;
+        }
+        if state.cursor.row == 0 {
+            return false;
+        }
+        let row = state.cursor.row - 1;
+        let bps = wrap_breaks(state, row, width);
+        let last = bps.len().saturating_sub(1);
+        place_on_wrap_segment(state, row, last, &bps, preferred, width);
+        true
+    }
+}
+
+fn move_logical_vertical(state: &mut EditorState, dir: isize) -> bool {
+    if dir > 0 {
+        if state.cursor.row >= state.lines.len().saturating_sub(1) {
+            return false;
+        }
+        state.cursor.row += 1;
+    } else {
+        if state.cursor.row == 0 {
+            return false;
+        }
+        state.cursor.row = state.cursor.row.saturating_sub(1);
+    }
+    true
+}
+
+fn wrap_breaks(state: &EditorState, row: usize, width: usize) -> Vec<usize> {
+    let Some(line) = state.lines.get(RowIndex::new(row)) else {
+        return vec![0];
+    };
+    if line.is_empty() || state.nowrap_row(row) {
+        return vec![0];
+    }
+    LineWrapper::break_points(
+        line,
+        width,
+        state.view.tab_width,
+        state.wrap_hang_row(row),
+    )
+}
+
+fn wrap_segment(
+    state: &EditorState,
+    row: usize,
+    col: usize,
+    width: usize,
+) -> Option<(usize, Vec<usize>)> {
+    let bps = wrap_breaks(state, row, width);
+    let seg = bps
+        .iter()
+        .rposition(|&bp| bp <= col)
+        .unwrap_or(0);
+    Some((seg, bps))
+}
+
+fn visual_col(state: &EditorState) -> usize {
+    let width = state.view.screen_area.width as usize;
+    if width == 0 {
+        return state.cursor.col;
+    }
+    let hang = state.wrap_hang_row(state.cursor.row);
+    let hang = hang.min(width.saturating_sub(1) / 2);
+    let Some((seg, bps)) = wrap_segment(state, state.cursor.row, state.cursor.col, width) else {
+        return state.cursor.col;
+    };
+    let start = bps[seg];
+    let Some(line) = state.lines.get(RowIndex::new(state.cursor.row)) else {
+        return state.cursor.col;
+    };
+    let end = state.cursor.col.min(line.len());
+    let mut w = 0;
+    for &ch in &line[start..end] {
+        w += char_width(ch, state.view.tab_width);
+    }
+    let indent = if seg > 0 { hang } else { 0 };
+    (indent + w).min(width.saturating_sub(1))
+}
+
+fn place_on_wrap_segment(
+    state: &mut EditorState,
+    row: usize,
+    seg: usize,
+    bps: &[usize],
+    preferred_screen_col: usize,
+    width: usize,
+) {
+    let hang = state.wrap_hang_row(row);
+    let hang = hang.min(width.saturating_sub(1) / 2);
+    let start = bps.get(seg).copied().unwrap_or(0);
+    let end = bps
+        .get(seg + 1)
+        .copied()
+        .unwrap_or_else(|| state.lines.len_col(row).unwrap_or(0));
+    let indent = if seg > 0 { hang } else { 0 };
+    let target = preferred_screen_col.saturating_sub(indent);
+
+    let Some(line) = state.lines.get(RowIndex::new(row)) else {
+        state.cursor = Index2::new(row, 0);
+        return;
+    };
+    let slice_end = end.min(line.len());
+    let mut w = 0;
+    let mut col = start;
+    for &ch in &line[start..slice_end] {
+        let cw = char_width(ch, state.view.tab_width);
+        if w + cw > target {
+            break;
+        }
+        w += cw;
+        col += 1;
+    }
+
+    state.cursor.row = row;
+    let max = max_col(&state.lines, &Index2::new(row, 0), state.mode);
+    // Stay within this wrap segment; allow EOL on the last segment.
+    let seg_max = if seg + 1 < bps.len() {
+        end.saturating_sub(1).min(max)
+    } else {
+        max.min(end)
+    };
+    state.cursor.col = col.min(seg_max).max(start.min(seg_max));
 }
 
 /// Move one word forward. Breaks on the first character that is not of
@@ -613,6 +772,7 @@ mod tests {
     #[test]
     fn test_move_down() {
         let mut state = test_state();
+        state.view.wrap = false;
         state.cursor = Index2::new(0, 6);
 
         MoveDown(1).execute(&mut state);
@@ -628,6 +788,7 @@ mod tests {
     #[test]
     fn test_move_up() {
         let mut state = test_state();
+        state.view.wrap = false;
         state.cursor = Index2::new(2, 2);
 
         MoveUp(1).execute(&mut state);
@@ -638,6 +799,34 @@ mod tests {
 
         MoveUp(1).execute(&mut state);
         assert_eq!(state.cursor, Index2::new(0, 2));
+    }
+
+    #[test]
+    fn test_move_down_visits_hung_wrap_rows() {
+        // Numbered list with hang: Down must step through soft-wrap rows, not skip them.
+        let mut state = EditorState::new(Lines::from(
+            "1. hello world this wraps under hang indent\nnext",
+        ));
+        state.view.wrap = true;
+        state.view.screen_area = ratatui_core::layout::Rect::new(0, 0, 16, 10);
+        state.view.tab_width = 4;
+        state.wrap_hang = vec![3, 0];
+        state.mode = EditorMode::Insert;
+        state.cursor = Index2::new(0, 0);
+
+        let start = state.cursor;
+        MoveDown(1).execute(&mut state);
+        assert_eq!(state.cursor.row, 0, "first Down stays on the list line");
+        assert!(state.cursor.col > start.col, "first Down advances into the wrap");
+
+        // Keep moving down until we leave the wrapped list line.
+        let mut guards = 0;
+        while state.cursor.row == 0 && guards < 20 {
+            MoveDown(1).execute(&mut state);
+            guards += 1;
+        }
+        assert_eq!(state.cursor.row, 1);
+        assert!(guards >= 1, "needed at least one hung wrap step");
     }
 
     #[test]

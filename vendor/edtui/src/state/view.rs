@@ -29,6 +29,8 @@ pub(crate) struct ViewState {
     pub(crate) detach_scroll: bool,
     /// Cursor position captured when wheel scrolling started.
     pub(crate) detach_cursor: Option<(usize, usize)>,
+    /// Preferred screen column for visual-line up/down (sticky across short wrap rows).
+    pub(crate) preferred_visual_col: Option<usize>,
 }
 
 impl Default for ViewState {
@@ -44,6 +46,7 @@ impl Default for ViewState {
             single_line: false,
             detach_scroll: false,
             detach_cursor: None,
+            preferred_visual_col: None,
         }
     }
 }
