@@ -4,97 +4,13 @@ use edtui::{EditorState, EditorTheme, EditorView};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Widget};
+use ratatui::text::Span;
+use ratatui::widgets::Widget;
 
 use super::Hits;
 use super::theme::*;
 
-pub(crate) fn truncate(s: &str, width: usize) -> String {
-    let n = s.chars().count();
-    if n <= width {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(width.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
-/// Soft-wrap `s` to `width` columns on word boundaries.
-pub(crate) fn wrap_text(s: &str, width: usize) -> Vec<String> {
-    if width == 0 {
-        return vec![String::new()];
-    }
-    let mut lines = Vec::new();
-    for para in s.split('\n') {
-        if para.is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        let mut cur = String::new();
-        for word in para.split_whitespace() {
-            if cur.is_empty() {
-                if word.chars().count() <= width {
-                    cur = word.to_string();
-                } else {
-                    let mut chunk = String::new();
-                    for ch in word.chars() {
-                        if chunk.chars().count() >= width {
-                            lines.push(std::mem::take(&mut chunk));
-                        }
-                        chunk.push(ch);
-                    }
-                    cur = chunk;
-                }
-            } else if cur.chars().count() + 1 + word.chars().count() <= width {
-                cur.push(' ');
-                cur.push_str(word);
-            } else {
-                lines.push(std::mem::take(&mut cur));
-                if word.chars().count() <= width {
-                    cur = word.to_string();
-                } else {
-                    let mut chunk = String::new();
-                    for ch in word.chars() {
-                        if chunk.chars().count() >= width {
-                            lines.push(std::mem::take(&mut chunk));
-                        }
-                        chunk.push(ch);
-                    }
-                    cur = chunk;
-                }
-            }
-        }
-        if !cur.is_empty() {
-            lines.push(cur);
-        }
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
-}
-
-pub(crate) fn overlay_block(title: String, bottom: String) -> Block<'static> {
-    Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(accent()))
-        .style(Style::new().bg(surface()))
-        .title(Line::from(Span::styled(title, Style::new().fg(muted()))))
-        .title_bottom(Line::from(Span::styled(bottom, Style::new().fg(muted()))).centered())
-}
-
-pub(crate) fn centered(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect::new(
-        area.x + (area.width - w) / 2,
-        area.y + (area.height - h) / 2,
-        w,
-        h,
-    )
-}
+pub(crate) use forge_tui::widgets::{centered, overlay_block, truncate, wrap_text};
 
 pub(crate) fn field_theme() -> EditorTheme<'static> {
     EditorTheme::default()

@@ -235,6 +235,8 @@ impl RawTheme {
             ok: color(&self.ok, d.ok)?,
             code: color(&self.code, d.code)?,
             tag: color(&self.tag, d.tag)?,
+            link: d.link,
+            exec: d.exec,
         })
     }
 }
