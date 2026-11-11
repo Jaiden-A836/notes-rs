@@ -62,7 +62,7 @@ impl App {
                 }
             }
             Overlay::Prompt(kind) => {
-                let multiline = matches!(kind, PromptKind::NewNotes(_));
+                let multiline = matches!(kind, PromptKind::NewNotes(_) | PromptKind::ReplaceNote);
                 let submit = (matches!(k.code, KeyCode::Enter)
                     && (!multiline || ctrl || k.modifiers.contains(KeyModifiers::ALT)))
                     || (multiline
@@ -162,8 +162,11 @@ impl App {
             return;
         }
         if let Some(action) = self.keymap.action(&k) {
-            let emacs_bol =
-                in_editor && action == keymap::Action::SelectAll && self.keys == EditorKeys::Emacs;
+            // Emacs keeps plain ctrl+a as beginning-of-line; ctrl+shift+a still selects all.
+            let emacs_bol = in_editor
+                && action == keymap::Action::SelectAll
+                && self.keys == EditorKeys::Emacs
+                && !k.modifiers.contains(KeyModifiers::SHIFT);
             if !emacs_bol {
                 self.run_action(action);
                 return;
@@ -203,6 +206,7 @@ impl App {
             A::Cut => self.cut_action(),
             A::Paste => self.paste_action(),
             A::SelectAll => self.select_all_action(),
+            A::ReplaceNote => self.open_replace_note(),
             A::CopyPath => self.copy_current_path(),
             A::Doc => {}
         }
@@ -250,11 +254,17 @@ impl App {
             return;
         }
         let tab = &mut self.tabs[self.active];
+        // Full-document selection: require an explicit confirm before wiping the note.
+        let shift_only = k.modifiers.is_empty() || k.modifiers == KeyModifiers::SHIFT;
+        let typing = shift_only && matches!(k.code, KeyCode::Char(_) | KeyCode::Enter);
+        let wiping = typing || matches!(k.code, KeyCode::Backspace | KeyCode::Delete);
+        if wiping && Self::selection_covers_note(&tab.editor) {
+            self.overlay = Overlay::Confirm(ConfirmAction::ClearNoteBody);
+            return;
+        }
         // Emacs keys have no selection mode: a mouse selection is deleted by Backspace/Delete
         // or replaced by typed text, and dropped by anything else.
         if self.keys == EditorKeys::Emacs && tab.editor.selection.is_some() {
-            let shift_only = k.modifiers.is_empty() || k.modifiers == KeyModifiers::SHIFT;
-            let typing = shift_only && matches!(k.code, KeyCode::Char(_) | KeyCode::Enter);
             if typing || matches!(k.code, KeyCode::Backspace | KeyCode::Delete) {
                 tab.editor.execute(DeleteSelection);
                 if !typing {
@@ -515,8 +525,11 @@ impl App {
         self.select_all_visible();
     }
 
-    /// Select every character of the open note. Emacs keeps `ctrl+a` as line start.
-    fn select_editor_all(&mut self) {
+    /// Select every character of the open note. Emacs keeps plain `ctrl+a` as line start.
+    pub(super) fn select_editor_all(&mut self) {
+        if self.tab_in_trash(self.active) {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -532,6 +545,57 @@ impl App {
             Index2::new(last_row, last_col),
         ));
         tab.editor.cursor = Index2::new(last_row, last_col);
+        self.set_status(
+            StatusKind::Info,
+            "all text selected · typing needs confirm · ctrl+shift+r replaces safely".into(),
+        );
+    }
+
+    /// True when the editor selection spans the whole buffer.
+    pub(super) fn selection_covers_note(editor: &EditorState) -> bool {
+        let Some(sel) = editor.selection.as_ref() else {
+            return false;
+        };
+        let last_row = editor.lines.len().saturating_sub(1);
+        let last_col = editor
+            .lines
+            .len_col(last_row)
+            .unwrap_or(0)
+            .saturating_sub(1);
+        sel.start() == Index2::new(0, 0) && sel.end() == Index2::new(last_row, last_col)
+    }
+
+    /// Open the replace-all prompt for the active editable note.
+    pub(super) fn open_replace_note(&mut self) {
+        if self.focus != Pane::Editor || self.tabs.is_empty() || self.tab_in_trash(self.active) {
+            self.set_status(
+                StatusKind::Info,
+                "open a note in the editor to replace its text".into(),
+            );
+            return;
+        }
+        self.prompt = multi_line("");
+        self.overlay = Overlay::Prompt(PromptKind::ReplaceNote);
+    }
+
+    /// Replace the active note body, keeping one undo snapshot.
+    pub(super) fn apply_note_body(&mut self, text: &str) {
+        if self.tab_in_trash(self.active) {
+            return;
+        }
+        let mode = self.cfg.editor.highlight;
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let live = tab.preview;
+        tab.editor.capture();
+        Self::set_lines(&mut tab.editor, text, mode, live);
+        tab.editor.cursor = Index2::new(0, 0);
+        self.after_edit();
+        self.set_status(
+            StatusKind::Info,
+            "note text replaced · ctrl+z undoes".into(),
+        );
     }
 
     fn copy_current_path(&mut self) {

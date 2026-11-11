@@ -103,6 +103,10 @@ pub enum ConfirmAction {
     },
     DeleteFolder(PathBuf),
     RemoveRoot(usize),
+    /// Wipe the open note body after a full selection delete/type attempt.
+    ClearNoteBody,
+    /// Replace the open note body with this text after an explicit replace prompt.
+    ReplaceNoteBody(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +123,8 @@ pub enum PromptKind {
     RenameNote(PathBuf),
     /// Copy these notes into a directory the user types.
     Export(Vec<PathBuf>),
+    /// Type a full replacement body for the open note (confirmed on submit).
+    ReplaceNote,
 }
 
 /// Action on the selection bar. Shown only while notes are selected.

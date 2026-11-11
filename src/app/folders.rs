@@ -154,6 +154,11 @@ impl App {
                 let dest = config::expand_tilde(&text);
                 self.export_paths(paths, &dest);
             }
+            PromptKind::ReplaceNote => {
+                // Keep the typed body as-is (including blank) and require a second confirm.
+                let body = self.prompt.lines.to_string();
+                self.overlay = Overlay::Confirm(ConfirmAction::ReplaceNoteBody(body));
+            }
         }
     }
 
@@ -163,6 +168,8 @@ impl App {
             ConfirmAction::TrashNotes(paths) => self.trash_paths(paths),
             ConfirmAction::PurgeNotes(paths) => self.purge_paths(paths),
             ConfirmAction::DeleteNotes { trash, purge } => self.delete_paths(trash, purge),
+            ConfirmAction::ClearNoteBody => self.apply_note_body(""),
+            ConfirmAction::ReplaceNoteBody(text) => self.apply_note_body(&text),
             ConfirmAction::DeleteFolder(dir) => {
                 for i in 0..self.tabs.len() {
                     if self.tabs[i].path.starts_with(&dir) {

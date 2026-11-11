@@ -46,7 +46,8 @@ pub(crate) struct UndoState {
 }
 
 impl EditorState {
-    pub(crate) fn capture(&mut self) {
+    /// Snapshot the buffer for undo. Public so hosts can wrap bulk edits.
+    pub fn capture(&mut self) {
         let editor_state = UndoState {
             lines: self.lines.clone(),
             cursor: self.cursor,

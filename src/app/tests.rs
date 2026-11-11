@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
-use crate::config::{Appearance, Config, Editor};
+use crate::config::{Appearance, Config, Editor, EditorKeys};
 use crate::store::Store;
 use crate::ui::theme::Palette;
 use std::collections::BTreeMap;
@@ -981,6 +981,82 @@ fn dest_allowed_rejects_the_same_folder() {
         std::slice::from_ref(&file),
         Path::new("/tmp/other")
     ));
+}
+
+fn ctrl_shift(c: char) -> KeyEvent {
+    KeyEvent::new(
+        KeyCode::Char(c),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    )
+}
+
+#[test]
+fn ctrl_shift_a_selects_all_note_text_in_emacs() {
+    let mut f = fixture(&[("plan.md", "# Plan\nbody\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    assert_eq!(app.keys, EditorKeys::Emacs);
+    app.on_key(ctrl('a'));
+    assert!(app.tabs[0].editor.selection.is_none());
+    app.on_key(ctrl_shift('a'));
+    assert!(App::selection_covers_note(&app.tabs[0].editor));
+    let sel = app.tabs[0].editor.selection.as_ref().expect("selection");
+    assert_eq!(sel.start(), Index2::new(0, 0));
+}
+
+#[test]
+fn typing_over_full_selection_requires_confirm() {
+    let mut f = fixture(&[("plan.md", "# Plan\nkeep me\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    app.on_key(ctrl_shift('a'));
+    app.on_key(key(KeyCode::Char('x')));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Confirm(ConfirmAction::ClearNoteBody)
+    ));
+    assert_eq!(line(app, 0), "# Plan");
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.overlay, Overlay::None);
+    assert_eq!(line(app, 0), "# Plan");
+    app.on_key(ctrl_shift('a'));
+    app.on_key(key(KeyCode::Backspace));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Confirm(ConfirmAction::ClearNoteBody)
+    ));
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(app.tabs[0].editor.lines.to_string(), "");
+    app.on_key(ctrl('z'));
+    assert!(app.tabs[0].editor.lines.to_string().contains("# Plan"));
+}
+
+#[test]
+fn replace_note_prompt_confirms_before_replacing() {
+    let mut f = fixture(&[("plan.md", "# Plan\nold\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "plan.md");
+    app.on_key(ctrl_shift('r'));
+    assert!(matches!(
+        app.overlay,
+        Overlay::Prompt(PromptKind::ReplaceNote)
+    ));
+    app.prompt = multi_line("# New\nbody");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    let Overlay::Confirm(ConfirmAction::ReplaceNoteBody(text)) = app.overlay.clone() else {
+        panic!("expected replace confirm");
+    };
+    assert!(text.contains("# New"));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(line(app, 0), "# Plan");
+    app.on_key(ctrl_shift('r'));
+    app.prompt = multi_line("# New\nbody");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(line(app, 0), "# New");
+    assert_eq!(line(app, 1), "body");
+    app.on_key(ctrl('z'));
+    assert_eq!(line(app, 0), "# Plan");
 }
 
 #[test]

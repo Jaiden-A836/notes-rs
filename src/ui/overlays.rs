@@ -42,6 +42,22 @@ pub(super) fn draw_confirm(
                 .map(|r| r.name.clone())
                 .unwrap_or_default()
         ),
+        ConfirmAction::ClearNoteBody => {
+            "clear the ENTIRE note body? (ctrl+z undoes after)".to_string()
+        }
+        ConfirmAction::ReplaceNoteBody(text) => {
+            if text.is_empty() {
+                "replace the ENTIRE note with nothing? (ctrl+z undoes after)".to_string()
+            } else {
+                let lines = text.lines().count().max(1);
+                let chars = text.chars().count();
+                format!(
+                    "replace the ENTIRE note with {lines} line{} / {chars} char{}? (ctrl+z undoes after)",
+                    if lines == 1 { "" } else { "s" },
+                    if chars == 1 { "" } else { "s" },
+                )
+            }
+        }
     };
     let yes = " y yes ";
     let no = " esc no ";
@@ -112,8 +128,9 @@ pub(super) fn draw_prompt(
             p.len(),
             if p.len() == 1 { "note" } else { "notes" }
         ),
+        PromptKind::ReplaceNote => " REPLACE ALL TEXT in this note (then confirms) ".to_string(),
     };
-    let tall = matches!(kind, PromptKind::NewNotes(_));
+    let tall = matches!(kind, PromptKind::NewNotes(_) | PromptKind::ReplaceNote);
     let rect = centered(area, 60, if tall { 12 } else { 3 });
     f.render_widget(Clear, rect);
     let hint = if tall {

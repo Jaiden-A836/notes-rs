@@ -35,6 +35,8 @@ pub enum Action {
     Cut,
     Paste,
     SelectAll,
+    /// Replace the entire open note body via a confirmed prompt.
+    ReplaceNote,
     CopyPath,
     /// Documentation-only entries (routed by the owning pane).
     Doc,
@@ -145,8 +147,15 @@ pub const BINDINGS: &[Binding] = &[
         Global,
         Action::SelectAll,
         "select_all",
-        "ctrl+a",
-        "select all (list)",
+        "ctrl+a · ctrl+shift+a",
+        "select all (list · note; emacs editor: ctrl+shift+a)",
+    ),
+    bind(
+        Global,
+        Action::ReplaceNote,
+        "replace_note",
+        "ctrl+shift+r",
+        "replace all note text (confirms)",
     ),
     bind(
         Global,
@@ -187,6 +196,12 @@ pub const BINDINGS: &[Binding] = &[
     doc(Tree, "N / R / D", "new / rename / delete folder"),
     doc(Tree, "h / l", "list ← · filter → list"),
     doc(Editor, "ctrl+c", "copy the whole note, or the selection"),
+    doc(Editor, "ctrl+a · ctrl+shift+a", "select all note text"),
+    doc(
+        Editor,
+        "ctrl+shift+r",
+        "replace all note text (prompt + confirm)",
+    ),
     doc(Editor, "ctrl+z", "undo"),
     doc(Editor, "esc", "back to list"),
     doc(Editor, "#… tab", "complete tag"),
@@ -376,7 +391,8 @@ impl Keymap {
     /// Global action for a key event, if any.
     ///
     /// A binding that asks for Shift explicitly wins over one that does not. Otherwise Shift
-    /// is ignored, so `F2` works whatever the layout puts behind it.
+    /// is ignored, so `F2` works whatever the layout puts behind it. Letters match
+    /// case-insensitively so `ctrl+shift+a` still fires when the terminal reports `A`.
     pub fn action(&self, k: &KeyEvent) -> Option<Action> {
         let mask = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT;
         let mods = k.modifiers & mask;
@@ -385,8 +401,16 @@ impl Keymap {
                 .iter()
                 .filter(|e| e.scope == Scope::Global && e.action != Action::Doc)
         };
+        let code_eq = |a: KeyCode, b: KeyCode| match (a, b) {
+            (KeyCode::Char(x), KeyCode::Char(y)) => x.eq_ignore_ascii_case(&y),
+            _ => a == b,
+        };
         let exact = global()
-            .find(|e| e.chords.iter().any(|c| c.code == k.code && c.mods == mods))
+            .find(|e| {
+                e.chords
+                    .iter()
+                    .any(|c| code_eq(c.code, k.code) && c.mods == mods)
+            })
             .map(|e| e.action);
         if exact.is_some() {
             return exact;
@@ -396,7 +420,7 @@ impl Keymap {
             .find(|e| {
                 e.chords
                     .iter()
-                    .any(|c| c.code == k.code && c.mods == relevant)
+                    .any(|c| code_eq(c.code, k.code) && c.mods == relevant)
             })
             .map(|e| e.action)
     }

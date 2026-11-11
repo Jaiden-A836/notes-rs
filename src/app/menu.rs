@@ -41,6 +41,8 @@ pub enum MenuAction {
     Cut,
     Copy,
     Paste,
+    SelectAll,
+    ReplaceNote,
     TogglePreview,
     Backlinks,
     InsertTag,
@@ -227,6 +229,8 @@ impl App {
                 items.push(item("cut", Some('x'), A::Cut));
                 items.push(item("copy", Some('c'), A::Copy));
                 items.push(item("paste", Some('v'), A::Paste));
+                items.push(item("select all", Some('a'), A::SelectAll));
+                items.push(item("replace all text…", Some('R'), A::ReplaceNote));
                 items.push(item("insert tag…", Some('#'), A::InsertTag));
                 items.push(item(
                     if live { "source mode" } else { "live preview" },
@@ -362,6 +366,14 @@ impl App {
                     t.pinned = !make_preview;
                 }
                 self.persist_session();
+            }
+            A::SelectAll => {
+                self.focus = Pane::Editor;
+                self.select_editor_all();
+            }
+            A::ReplaceNote => {
+                self.focus = Pane::Editor;
+                self.open_replace_note();
             }
             A::Cut | A::Copy | A::Paste => {
                 self.focus = Pane::Editor;
