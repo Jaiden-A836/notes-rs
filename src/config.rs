@@ -62,7 +62,7 @@ pub struct Editor {
     pub keys: EditorKeys,
     /// Idle time before a dirty tab is written, in milliseconds.
     pub autosave_ms: u64,
-    /// Initial text of a new note; the cursor lands at the end of its first line.
+    /// Initial body of a new note (empty by default). The file is always named `untitled`.
     pub template: String,
     pub wrap: bool,
     pub highlight: Highlight,
@@ -79,7 +79,7 @@ impl Default for Editor {
         Editor {
             keys: EditorKeys::Emacs,
             autosave_ms: 500,
-            template: "# ".to_string(),
+            template: String::new(),
             wrap: true,
             highlight: Highlight::Color,
             width: 72,

@@ -145,7 +145,6 @@ impl App {
             },
             PromptKind::NewRoot(parent) => self.add_new_root(&parent, &text),
             PromptKind::Template => self.set_template(&text),
-            PromptKind::NewNotes(dir) => self.create_titled_notes(dir, &text),
             PromptKind::Export(paths) => {
                 if text.is_empty() {
                     self.set_status(StatusKind::Info, "export cancelled".into());
@@ -160,6 +159,15 @@ impl App {
                 self.overlay = Overlay::Confirm(ConfirmAction::ReplaceNoteBody(body));
             }
         }
+    }
+
+    /// Leave a prompt: NewRoot returns to the folder browser, others clear the overlay.
+    pub(super) fn dismiss_prompt(&mut self, kind: &PromptKind) {
+        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
+            Overlay::Browse
+        } else {
+            Overlay::None
+        };
     }
 
     pub(super) fn run_confirm(&mut self, action: ConfirmAction) {

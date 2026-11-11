@@ -266,9 +266,11 @@ fn ctrl_t_from_editor_creates_a_note_in_the_current_folder() {
     assert_eq!(app.store.notes.len(), 2);
     let tab = &app.tabs[app.active];
     assert_eq!(tab.editor.lines.to_string(), Editor::default().template);
+    assert_eq!(tab.path, f.dir.join("untitled.md"));
+    assert_eq!(app.store.notes[0].file_title(), "untitled");
     assert!(tab.pinned);
     assert_eq!(app.focus, Pane::Editor);
-    assert_eq!(tab.editor.cursor, Index2::new(0, 2));
+    assert_eq!(tab.editor.cursor, Index2::new(0, 0));
 }
 
 #[test]
@@ -851,35 +853,50 @@ fn batch_create_duplicate_titles_and_focuses_the_editor() {
     let mut f = fixture(&[]);
     let app = &mut f.app;
     app.focus = Pane::List;
-    app.prompt = multi_line("Homework\nHomework\nResearch\n");
-    app.submit_prompt(PromptKind::NewNotes(f.dir.clone()));
-    let mut titles: Vec<_> = app.store.notes.iter().map(|n| n.title.as_str()).collect();
-    titles.sort();
-    assert_eq!(titles, ["Homework", "Homework", "Research"]);
-    assert!(f.dir.join("homework.md").exists());
-    assert!(f.dir.join("homework-2.md").exists());
-    assert!(f.dir.join("research.md").exists());
+    let batch = NotesBatch {
+        dir: f.dir.clone(),
+        rows: vec!["Homework".into(), "Homework".into(), "Research".into()],
+        row: 0,
+        cursor: 0,
+        error: None,
+    };
+    app.submit_new_notes(batch);
+    let mut names: Vec<_> = app
+        .store
+        .notes
+        .iter()
+        .map(|n| n.file_title().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Homework", "Homework-2", "Research"]);
+    assert!(f.dir.join("Homework.md").exists());
+    assert!(f.dir.join("Homework-2.md").exists());
+    assert!(f.dir.join("Research.md").exists());
+    assert!(app.store.notes.iter().all(|n| n.text.is_empty()));
     assert_eq!(app.focus, Pane::Editor);
     assert!(!app.tabs.is_empty());
 }
 
 #[test]
-fn new_notes_dialog_creates_one_note_per_line() {
+fn new_notes_dialog_creates_named_empty_notes() {
     let mut f = fixture(&[]);
     let app = &mut f.app;
     app.focus = Pane::List;
     app.on_key(key(KeyCode::Char('N')));
-    assert!(matches!(
-        app.overlay,
-        Overlay::Prompt(PromptKind::NewNotes(_))
-    ));
+    assert!(matches!(app.overlay, Overlay::NewNotes(_)));
     type_str(app, "Meeting");
     app.on_key(key(KeyCode::Enter));
     type_str(app, "Ideas");
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    let mut titles: Vec<_> = app.store.notes.iter().map(|n| n.title.clone()).collect();
-    titles.sort();
-    assert_eq!(titles, ["Ideas", "Meeting"]);
+    let mut names: Vec<_> = app
+        .store
+        .notes
+        .iter()
+        .map(|n| n.file_title().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Ideas", "Meeting"]);
+    assert!(app.store.notes.iter().all(|n| n.text.is_empty()));
     assert_eq!(app.focus, Pane::Editor);
 }
 

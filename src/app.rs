@@ -1,3 +1,5 @@
+//! Application state, overlay types, and the main TUI event loop.
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -35,7 +37,12 @@ mod folders;
 pub use browser::{Browser, DirRow};
 pub use menu::Menu;
 pub use navigate::TreeRow;
+pub use overlay::{
+    BatchOp, ConfirmAction, NEW_NOTES_ADD, NEW_NOTES_CANCEL, NEW_NOTES_CREATE, NotesBatch, Overlay,
+    PromptKind,
+};
 pub use settings::{SETTINGS_SECTIONS, SettingKind, SettingsPage};
+mod clipboard;
 pub mod keymap;
 mod keys;
 mod links;
@@ -44,6 +51,7 @@ mod menu;
 mod mouse;
 mod navigate;
 mod notes;
+mod overlay;
 mod persist;
 mod picker;
 mod popup;
@@ -60,6 +68,9 @@ const UNDO_TRASH_WINDOW: Duration = Duration::from_secs(5);
 const WHEEL_STEP: usize = 3;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const TAG_POPUP_MAX: usize = 8;
+
+/// Collapse key of the `tags` section in the tree.
+pub const TAGS_KEY: &str = "tags";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -87,71 +98,6 @@ pub struct Tab {
     pub preview_scroll: u16,
     /// Largest useful `preview_scroll` for the last rendered width/height.
     pub preview_max: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConfirmAction {
-    Purge(PathBuf),
-    /// Move these notes to trash. Deletion happens only after the user confirms.
-    TrashNotes(Vec<PathBuf>),
-    /// Permanently delete these trashed notes after one confirmation.
-    PurgeNotes(Vec<PathBuf>),
-    /// Trash live notes and permanently delete trashed ones, after one confirmation.
-    DeleteNotes {
-        trash: Vec<PathBuf>,
-        purge: Vec<PathBuf>,
-    },
-    DeleteFolder(PathBuf),
-    RemoveRoot(usize),
-    /// Wipe the open note body after a full selection delete/type attempt.
-    ClearNoteBody,
-    /// Replace the open note body with this text after an explicit replace prompt.
-    ReplaceNoteBody(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PromptKind {
-    NewFolder(PathBuf),
-    RenameFolder(PathBuf),
-    /// Create `parent/<name>` from the folder browser and add it as a root.
-    NewRoot(PathBuf),
-    /// New-note template (settings page).
-    Template,
-    /// One title per line, created in this folder.
-    NewNotes(PathBuf),
-    /// Rename this note's file. The prompt shows the name without `.md`.
-    RenameNote(PathBuf),
-    /// Copy these notes into a directory the user types.
-    Export(Vec<PathBuf>),
-    /// Type a full replacement body for the open note (confirmed on submit).
-    ReplaceNote,
-}
-
-/// Action on the selection bar. Shown only while notes are selected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BatchOp {
-    Move,
-    Duplicate,
-    Export,
-    Delete,
-    Clear,
-}
-
-/// Collapse key of the `tags` section in the tree.
-pub const TAGS_KEY: &str = "tags";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Overlay {
-    None,
-    Confirm(ConfirmAction),
-    Prompt(PromptKind),
-    /// Move-note picker for these notes.
-    Picker(Vec<PathBuf>),
-    /// Notes linking to this path.
-    Backlinks(PathBuf),
-    Menu(Menu),
-    /// Folder browser (add root).
-    Browse,
 }
 
 /// Internal list drag (TUI mouse only; not desktop-native DnD).

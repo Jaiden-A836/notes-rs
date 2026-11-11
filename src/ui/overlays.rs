@@ -1,4 +1,4 @@
-//! Centered overlays: help, confirm, prompt, picker, settings, context menu.
+//! Centered overlays: confirm, prompt, picker, backlinks, browser, context menu.
 
 use super::*;
 
@@ -92,21 +92,18 @@ pub(super) fn draw_confirm(
         Rect::new(inner.x, inner.y, inner.width, text_h),
     );
     let by = inner.y + text_h;
-    let yes_rect = Rect::new(inner.x + 1, by, yes.len() as u16, 1);
-    let no_rect = Rect::new(yes_rect.right() + 2, by, no.len() as u16, 1);
-    f.render_widget(
-        Span::styled(
-            yes,
-            Style::new()
-                .bg(err())
-                .fg(background())
-                .add_modifier(Modifier::BOLD),
-        ),
-        yes_rect,
+    let foot = Rect::new(inner.x, by, inner.width, 1);
+    draw_pair_buttons(
+        f,
+        foot,
+        hits,
+        PairButtons {
+            accept: yes,
+            cancel: no,
+            accept_bg: err(),
+            clear_rows: false,
+        },
     );
-    f.render_widget(Span::styled(no, Style::new().bg(surface_raised())), no_rect);
-    hits.overlay_rows.push((0, yes_rect));
-    hits.overlay_rows.push((1, no_rect));
 }
 
 pub(super) fn draw_prompt(
@@ -126,7 +123,6 @@ pub(super) fn draw_prompt(
         PromptKind::RenameFolder(d) => format!(" rename {} ", name(d)),
         PromptKind::NewRoot(p) => format!(" new folder in {} ", config::contract_tilde(p)),
         PromptKind::Template => " new note template (\\n for newline) ".to_string(),
-        PromptKind::NewNotes(d) => format!(" new notes in {} ", app.store.folder_label(d)),
         PromptKind::RenameNote(_) => " rename note ".to_string(),
         PromptKind::Export(p) => format!(
             " export {} {} to ",
@@ -135,19 +131,20 @@ pub(super) fn draw_prompt(
         ),
         PromptKind::ReplaceNote => " REPLACE ALL TEXT · then confirms ".to_string(),
     };
-    let tall = matches!(kind, PromptKind::NewNotes(_) | PromptKind::ReplaceNote);
     let replace = matches!(kind, PromptKind::ReplaceNote);
     let (ok_label, hint) = if replace {
         (
             "replace",
             " enter replace · shift+enter newline · or click ",
         )
-    } else if tall {
-        ("create", " enter newline · ctrl+s / click create ")
     } else {
         ("ok", " enter ok · esc cancel · or click ")
     };
-    let rect = centered(area, if tall { 72 } else { 60 }, if tall { 16 } else { 5 });
+    let rect = centered(
+        area,
+        if replace { 72 } else { 60 },
+        if replace { 16 } else { 5 },
+    );
     f.render_widget(Clear, rect);
     let block = overlay_block(title, hint.into());
     let inner = block.inner(rect);
@@ -156,14 +153,150 @@ pub(super) fn draw_prompt(
     if inner.width < 3 || inner.height < 2 {
         return;
     }
-    let field_h = if tall {
+    let field_h = if replace {
         inner.height.saturating_sub(2)
     } else {
         1
     };
     let field = Rect::new(inner.x + 1, inner.y, inner.width.saturating_sub(2), field_h);
-    render_field_wrap(f, &mut app.prompt, field, tall);
+    render_field_wrap(f, &mut app.prompt, field, replace);
     draw_prompt_buttons(f, inner, hits, ok_label);
+}
+
+pub(super) fn draw_new_notes(
+    f: &mut Frame,
+    app: &App,
+    area: Rect,
+    batch: &crate::app::NotesBatch,
+    hits: &mut Hits,
+) {
+    use crate::app::{NEW_NOTES_ADD, NEW_NOTES_CANCEL, NEW_NOTES_CREATE};
+    let ready = batch.rows.iter().filter(|r| !r.trim().is_empty()).count();
+    let title = format!(
+        " new notes in {} · {ready} ready ",
+        app.store.folder_label(&batch.dir)
+    );
+    let hint = " enter new row · ctrl+s create · esc cancel ";
+    let h = (batch.rows.len() as u16 + 6).clamp(8, 20).min(area.height);
+    let rect = centered(area, 56.min(area.width), h);
+    f.render_widget(Clear, rect);
+    let block = overlay_block(title, hint.into());
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    hits.overlay = rect;
+    hits.overlay_rows.clear();
+    if inner.width < 8 || inner.height < 4 {
+        return;
+    }
+    let foot_h = 2u16;
+    let add_h = 1u16;
+    let list_h = inner.height.saturating_sub(foot_h + add_h).max(1);
+    let room = list_h as usize;
+    let start = batch.row.saturating_sub(room / 2);
+    for (y, (i, name)) in (inner.y..).zip(batch.rows.iter().enumerate().skip(start).take(room)) {
+        if y >= inner.y + list_h {
+            break;
+        }
+        let on = i == batch.row;
+        let num = format!("{:>2}. ", i + 1);
+        let row = Rect::new(inner.x + 1, y, inner.width.saturating_sub(2), 1);
+        hits.overlay_rows.push((i, row));
+        f.render_widget(
+            Span::styled(&num, Style::new().fg(if on { accent() } else { muted() })),
+            Rect::new(row.x, row.y, num.len() as u16, 1),
+        );
+        let field_x = row.x + num.len() as u16;
+        let field_w = row.width.saturating_sub(num.len() as u16);
+        let field = Rect::new(field_x, row.y, field_w, 1);
+        if on {
+            let chars: Vec<char> = name.chars().collect();
+            let cursor = batch.cursor.min(chars.len());
+            let before: String = chars[..cursor].iter().collect();
+            let at = chars.get(cursor).copied().unwrap_or(' ');
+            let after: String = if cursor < chars.len() {
+                chars[cursor + 1..].iter().collect()
+            } else {
+                String::new()
+            };
+            let mut spans = vec![Span::styled(
+                truncate(&before, field_w as usize),
+                Style::new().fg(text_primary()),
+            )];
+            let used = before.chars().count().min(field_w as usize);
+            if used < field_w as usize {
+                spans.push(Span::styled(
+                    at.to_string(),
+                    Style::new().fg(background()).bg(accent()),
+                ));
+                let rest = field_w as usize - used - 1;
+                if rest > 0 {
+                    spans.push(Span::styled(
+                        truncate(&after, rest),
+                        Style::new().fg(text_primary()),
+                    ));
+                }
+            }
+            f.render_widget(Line::from(spans), field);
+        } else {
+            let placeholder = if name.is_empty() {
+                "name…"
+            } else {
+                name.as_str()
+            };
+            f.render_widget(
+                Span::styled(
+                    truncate(placeholder, field_w as usize),
+                    Style::new().fg(if name.is_empty() {
+                        muted()
+                    } else {
+                        text_primary()
+                    }),
+                ),
+                field,
+            );
+        }
+    }
+    let add = Rect::new(
+        inner.x + 1,
+        inner.y + list_h,
+        10.min(inner.width.saturating_sub(2)),
+        1,
+    );
+    f.render_widget(Span::styled(" + add row ", Style::new().fg(muted())), add);
+    hits.overlay_rows.push((NEW_NOTES_ADD, add));
+    let foot = Rect::new(inner.x, inner.bottom().saturating_sub(1), inner.width, 1);
+    let create = " create ";
+    let cancel = " cancel ";
+    let ok_rect = Rect::new(foot.x + 1, foot.y, create.len() as u16, 1);
+    let cancel_rect = Rect::new(ok_rect.right() + 2, foot.y, cancel.len() as u16, 1);
+    f.render_widget(
+        Span::styled(
+            create,
+            Style::new()
+                .bg(accent())
+                .fg(background())
+                .add_modifier(Modifier::BOLD),
+        ),
+        ok_rect,
+    );
+    f.render_widget(
+        Span::styled(cancel, Style::new().bg(surface_raised())),
+        cancel_rect,
+    );
+    hits.overlay_rows.push((NEW_NOTES_CREATE, ok_rect));
+    hits.overlay_rows.push((NEW_NOTES_CANCEL, cancel_rect));
+    if let Some(message) = &batch.error {
+        let err_y = foot.y.saturating_sub(1);
+        if err_y > inner.y {
+            f.render_widget(
+                Span::styled(
+                    truncate(&format!(" {message}"), inner.width as usize),
+                    Style::new().fg(err()),
+                ),
+                Rect::new(inner.x, err_y, inner.width, 1),
+            );
+        }
+    }
 }
 
 pub(super) fn draw_picker(

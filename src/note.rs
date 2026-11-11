@@ -93,7 +93,7 @@ fn strip_markers(line: &str) -> String {
 }
 
 /// First line with content once heading markers are stripped (so `# ` alone is skipped
-/// and the text below becomes the title). Nothing → `Untitled`.
+/// and the text below becomes the title). Nothing → `untitled`.
 pub fn title_of(text: &str) -> String {
     let title = text
         .lines()
@@ -101,31 +101,10 @@ pub fn title_of(text: &str) -> String {
         .find(|l| !l.is_empty())
         .unwrap_or("");
     if title.is_empty() {
-        "Untitled".to_string()
+        "untitled".to_string()
     } else {
         title.to_string()
     }
-}
-
-/// Note body for `title`, using `template` when its first line is an empty heading.
-pub fn with_title(template: &str, title: &str) -> String {
-    let title = title.trim();
-    let mut parts = template.split_inclusive('\n');
-    let first = parts.next().unwrap_or("# ");
-    let blank = first.trim().trim_start_matches('#').trim().is_empty();
-    let mut out = if blank {
-        let nl = if first.ends_with('\n') { "\n" } else { "" };
-        format!("# {title}{nl}")
-    } else {
-        first.to_string()
-    };
-    for rest in parts {
-        out.push_str(rest);
-    }
-    if !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out
 }
 
 /// Name typed in the sidebar: trim, drop one trailing `.md`. `None` when it is
@@ -360,13 +339,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn with_title_fills_an_empty_heading() {
-        assert_eq!(with_title("# ", "Homework"), "# Homework\n");
-        assert_eq!(with_title("# \n\n", "Homework"), "# Homework\n\n");
-        assert_eq!(with_title("# Kept\n", "Other"), "# Kept\n");
-    }
-
-    #[test]
     fn file_title_uses_the_stem() {
         let note = Note::from_text(
             0,
@@ -383,8 +355,8 @@ mod tests {
     fn title_strips_heading_markers() {
         assert_eq!(title_of("# Sprint plan\nbody"), "Sprint plan");
         assert_eq!(title_of("\n\n  ## Two  \n"), "Two");
-        assert_eq!(title_of(""), "Untitled");
-        assert_eq!(title_of("#\n"), "Untitled");
+        assert_eq!(title_of(""), "untitled");
+        assert_eq!(title_of("#\n"), "untitled");
     }
 
     #[test]

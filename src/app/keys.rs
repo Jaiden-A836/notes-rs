@@ -13,6 +13,7 @@ impl App {
                 Overlay::Prompt(_) => {
                     self.query_handler.on_paste_event(text, &mut self.prompt);
                 }
+                Overlay::NewNotes(_) => self.new_notes_paste(text),
                 Overlay::Picker(_) => {
                     self.query_handler
                         .on_paste_event(text, &mut self.picker_query);
@@ -67,32 +68,16 @@ impl App {
             },
             Overlay::Prompt(kind) => {
                 let replace = matches!(kind, PromptKind::ReplaceNote);
-                let multiline = matches!(kind, PromptKind::NewNotes(_)) || replace;
                 let shift = k.modifiers.contains(KeyModifiers::SHIFT);
-                // Replace: Enter submits (shift+enter = newline). Other tall prompts keep
-                // Enter as newline and submit via ctrl+s / click. Single-line: Enter submits.
+                // Replace: Enter submits (shift+enter = newline). Single-line: Enter submits.
                 let submit = match k.code {
                     KeyCode::Enter if replace && !shift => true,
-                    KeyCode::Enter if !multiline => true,
-                    KeyCode::Enter
-                        if multiline
-                            && !replace
-                            && (ctrl || k.modifiers.contains(KeyModifiers::ALT)) =>
-                    {
-                        true
-                    }
-                    KeyCode::Char('s' | 'S') if multiline && ctrl => true,
+                    KeyCode::Enter if !replace => true,
+                    KeyCode::Char('s' | 'S') if replace && ctrl => true,
                     _ => false,
                 };
                 match k.code {
-                    KeyCode::Esc => {
-                        // A folder prompt opened from the browser returns to it.
-                        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
-                            Overlay::Browse
-                        } else {
-                            Overlay::None
-                        };
-                    }
+                    KeyCode::Esc => self.dismiss_prompt(&kind),
                     KeyCode::Enter if replace && shift => {
                         let plain = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
                         self.query_handler
@@ -102,6 +87,7 @@ impl App {
                     _ => self.query_handler.on_event(Event::Key(k), &mut self.prompt),
                 }
             }
+            Overlay::NewNotes(batch) => self.new_notes_key(k, batch),
             Overlay::Picker(notes) => match (k.code, ctrl) {
                 (KeyCode::Esc, _) => self.overlay = Overlay::None,
                 (KeyCode::Enter, _) => self.submit_picker(notes),

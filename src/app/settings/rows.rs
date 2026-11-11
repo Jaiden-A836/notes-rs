@@ -407,11 +407,6 @@ impl App {
     }
 
     pub(in crate::app) fn set_template(&mut self, text: &str) {
-        let text = text.replace("\\n", "\n");
-        self.cfg.editor.template = if text.is_empty() {
-            "# ".to_string()
-        } else {
-            text
-        };
+        self.cfg.editor.template = text.replace("\\n", "\n");
     }
 }

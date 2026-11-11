@@ -1,5 +1,5 @@
 use chrono::{DateTime, Datelike, Local};
-use edtui::{EditorMode, EditorState, EditorTheme, EditorView};
+use edtui::{EditorMode, EditorTheme, EditorView};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout as RLayout, Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -309,10 +309,17 @@ mod overlays;
 mod settings;
 mod status;
 mod tabs;
+mod widgets;
+pub(crate) use widgets::{
+    PairButtons, centered, draw_pair_buttons, draw_prompt_buttons, overlay_block, render_field,
+    render_field_wrap, truncate, wrap_text,
+};
 
 use editor::{draw_editor, draw_popup};
 use navigator::{centered_text, draw_navigator};
-use overlays::{draw_backlinks, draw_browser, draw_confirm, draw_menu, draw_picker, draw_prompt};
+use overlays::{
+    draw_backlinks, draw_browser, draw_confirm, draw_menu, draw_new_notes, draw_picker, draw_prompt,
+};
 use settings::draw_settings_page;
 use status::draw_status;
 use tabs::draw_tabs;
@@ -380,140 +387,6 @@ impl Hits {
 /// Screen column of the fold glyph for a tree row at `depth` inside the tree rect.
 pub fn tree_glyph_x(tree: Rect, depth: usize) -> u16 {
     tree.x + 1 + depth as u16 * TREE_INDENT
-}
-
-pub(crate) fn truncate(s: &str, width: usize) -> String {
-    let n = s.chars().count();
-    if n <= width {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(width.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
-/// Soft-wrap `s` to `width` columns on word boundaries.
-pub(crate) fn wrap_text(s: &str, width: usize) -> Vec<String> {
-    if width == 0 {
-        return vec![String::new()];
-    }
-    let mut lines = Vec::new();
-    for para in s.split('\n') {
-        if para.is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        let mut cur = String::new();
-        for word in para.split_whitespace() {
-            if cur.is_empty() {
-                if word.chars().count() <= width {
-                    cur = word.to_string();
-                } else {
-                    let mut chunk = String::new();
-                    for ch in word.chars() {
-                        if chunk.chars().count() >= width {
-                            lines.push(std::mem::take(&mut chunk));
-                        }
-                        chunk.push(ch);
-                    }
-                    cur = chunk;
-                }
-            } else if cur.chars().count() + 1 + word.chars().count() <= width {
-                cur.push(' ');
-                cur.push_str(word);
-            } else {
-                lines.push(std::mem::take(&mut cur));
-                if word.chars().count() <= width {
-                    cur = word.to_string();
-                } else {
-                    let mut chunk = String::new();
-                    for ch in word.chars() {
-                        if chunk.chars().count() >= width {
-                            lines.push(std::mem::take(&mut chunk));
-                        }
-                        chunk.push(ch);
-                    }
-                    cur = chunk;
-                }
-            }
-        }
-        if !cur.is_empty() {
-            lines.push(cur);
-        }
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
-}
-
-fn overlay_block(title: String, bottom: String) -> Block<'static> {
-    Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(accent()))
-        .style(Style::new().bg(surface()))
-        .title(Line::from(Span::styled(title, Style::new().fg(muted()))))
-        .title_bottom(Line::from(Span::styled(bottom, Style::new().fg(muted()))).centered())
-}
-
-fn centered(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect::new(
-        area.x + (area.width - w) / 2,
-        area.y + (area.height - h) / 2,
-        w,
-        h,
-    )
-}
-
-fn field_theme() -> EditorTheme<'static> {
-    EditorTheme::default()
-        .base(Style::reset())
-        .cursor_style(Style::new().fg(background()).bg(accent()))
-        .selection_style(Style::new().bg(surface_raised()))
-        .hide_status_line()
-}
-
-fn render_field(f: &mut Frame, state: &mut EditorState, area: Rect) {
-    render_field_wrap(f, state, area, false);
-}
-
-fn render_field_wrap(f: &mut Frame, state: &mut EditorState, area: Rect, wrap: bool) {
-    EditorView::new(state)
-        .wrap(wrap)
-        .theme(field_theme())
-        .render(area, f.buffer_mut());
-}
-
-/// Clickable ` ok ` / ` cancel ` row used by prompt overlays.
-fn draw_prompt_buttons(f: &mut Frame, inner: Rect, hits: &mut Hits, ok_label: &str) {
-    hits.overlay_rows.clear();
-    if inner.height == 0 || inner.width < 8 {
-        return;
-    }
-    let ok = format!(" {ok_label} ");
-    let cancel = " cancel ";
-    let by = inner.y + inner.height.saturating_sub(1);
-    let ok_rect = Rect::new(inner.x + 1, by, ok.len() as u16, 1);
-    let cancel_rect = Rect::new(ok_rect.right() + 2, by, cancel.len() as u16, 1);
-    f.render_widget(
-        Span::styled(
-            ok,
-            Style::new()
-                .bg(accent())
-                .fg(background())
-                .add_modifier(Modifier::BOLD),
-        ),
-        ok_rect,
-    );
-    f.render_widget(
-        Span::styled(cancel, Style::new().bg(surface_raised())),
-        cancel_rect,
-    );
-    hits.overlay_rows.push((0, ok_rect));
-    hits.overlay_rows.push((1, cancel_rect));
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) -> Hits {
@@ -641,5 +514,6 @@ fn draw_overlays(f: &mut Frame, app: &mut App, area: Rect, hits: &mut Hits) {
         Overlay::Backlinks(p) => draw_backlinks(f, app, area, &p, hits),
         Overlay::Menu(m) => draw_menu(f, area, &m, hits),
         Overlay::Browse => draw_browser(f, app, area, hits),
+        Overlay::NewNotes(batch) => draw_new_notes(f, app, area, &batch, hits),
     }
 }

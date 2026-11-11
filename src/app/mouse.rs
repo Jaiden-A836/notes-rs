@@ -287,20 +287,8 @@ impl App {
                 // Row 0 is ok/replace/create, row 1 is cancel.
                 match self.hits.overlay_row(pos) {
                     Some(0) => self.submit_prompt(kind),
-                    Some(1) => {
-                        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
-                            Overlay::Browse
-                        } else {
-                            Overlay::None
-                        };
-                    }
-                    _ if !self.hits.overlay.contains(pos) => {
-                        self.overlay = if matches!(kind, PromptKind::NewRoot(_)) {
-                            Overlay::Browse
-                        } else {
-                            Overlay::None
-                        };
-                    }
+                    Some(1) => self.dismiss_prompt(&kind),
+                    _ if !self.hits.overlay.contains(pos) => self.dismiss_prompt(&kind),
                     _ => {}
                 }
             }
@@ -350,6 +338,23 @@ impl App {
                 _ => {}
             },
             Overlay::Browse => self.browser_mouse(m, pos),
+            Overlay::NewNotes(batch) => {
+                if !down {
+                    return;
+                }
+                match self.hits.overlay_row(pos) {
+                    Some(NEW_NOTES_CREATE) => self.submit_new_notes(batch),
+                    Some(NEW_NOTES_CANCEL) => self.overlay = Overlay::None,
+                    Some(NEW_NOTES_ADD) => self.new_notes_add_row(batch),
+                    Some(i) if i < batch.rows.len() => {
+                        let mut batch = batch;
+                        batch.focus_row(i);
+                        self.overlay = Overlay::NewNotes(batch);
+                    }
+                    _ if !self.hits.overlay.contains(pos) => self.overlay = Overlay::None,
+                    _ => {}
+                }
+            }
             Overlay::None => {}
         }
     }

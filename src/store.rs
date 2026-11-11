@@ -344,11 +344,21 @@ impl Store {
         Ok(target)
     }
 
-    /// Create a templated note in `dir` (must be inside a root), insert at index 0.
+    /// Create a note in `dir` named from the body title (must be inside a root), insert at index 0.
     pub fn create(&mut self, dir: &Path, template: &str) -> Result<usize> {
         let root = self.root_of(dir).context("folder is not inside a root")?;
         let target = free_path(dir, &slug_of(&title_of(template)), None);
         write_atomic(&target, template)?;
+        self.notes.insert(0, load_note(root, &target)?);
+        Ok(0)
+    }
+
+    /// Create a note in `dir` with an explicit file stem (spaces/casing kept), insert at index 0.
+    pub fn create_named(&mut self, dir: &Path, name: &str, text: &str) -> Result<usize> {
+        let stem = note::note_name(name).context("invalid note name")?;
+        let root = self.root_of(dir).context("folder is not inside a root")?;
+        let target = free_path(dir, &stem, None);
+        write_atomic(&target, text)?;
         self.notes.insert(0, load_note(root, &target)?);
         Ok(0)
     }

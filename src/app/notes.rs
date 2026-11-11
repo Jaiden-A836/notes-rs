@@ -7,8 +7,8 @@ impl App {
         self.new_note_in(None, None);
     }
 
-    /// Create a note in `dir` (default: current folder filter or first root),
-    /// optionally pre-filled with `#tag` below the title.
+    /// Create an `untitled` note in `dir` (default: current folder filter or first root),
+    /// optionally pre-filled with `#tag` below any configured template body.
     pub(super) fn new_note_in(&mut self, dir: Option<PathBuf>, tag: Option<String>) {
         let Some(first) = self.store.roots.first().map(|r| r.dir.clone()) else {
             self.open_first_run();
@@ -19,7 +19,7 @@ impl App {
             _ => first,
         });
         let template = self.cfg.editor.template.clone();
-        match self.store.create(&dir, &template) {
+        match self.store.create_named(&dir, "untitled", &template) {
             Ok(idx) => {
                 let path = self.store.notes[idx].path.clone();
                 let keep = match &self.filter {
@@ -35,7 +35,11 @@ impl App {
                 self.refresh();
                 self.show_note(path, true);
                 if let Some(tag) = tag {
-                    let text = format!("{}\n\n#{tag}\n", template.trim_end_matches('\n'));
+                    let text = if template.trim().is_empty() {
+                        format!("#{tag}\n")
+                    } else {
+                        format!("{}\n\n#{tag}\n", template.trim_end_matches('\n'))
+                    };
                     if let Some(t) = self.active_tab_mut() {
                         t.editor = EditorState::new(Lines::from(text.as_str()));
                         t.editor.mode = EditorMode::Insert;

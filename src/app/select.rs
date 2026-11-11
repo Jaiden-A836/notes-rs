@@ -216,32 +216,32 @@ impl App {
             self.open_first_run();
             return;
         };
-        self.prompt = multi_line("");
-        self.overlay = Overlay::Prompt(PromptKind::NewNotes(dir));
+        self.overlay = Overlay::NewNotes(NotesBatch::new(dir));
     }
 
-    pub(super) fn create_titled_notes(&mut self, dir: PathBuf, text: &str) {
-        let titles: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+    pub(super) fn submit_new_notes(&mut self, batch: NotesBatch) {
+        let names: Vec<String> = batch
+            .rows
+            .iter()
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
             .collect();
-        if titles.is_empty() {
-            self.set_status(StatusKind::Info, "no titles to create".into());
+        if names.is_empty() {
+            self.set_status(StatusKind::Info, "no names to create".into());
+            self.overlay = Overlay::None;
             return;
         }
-        let template = self.cfg.editor.template.clone();
+        let dir = batch.dir;
         let mut ok = 0usize;
         let mut failed = Vec::new();
         let mut last = None;
-        for title in titles {
-            let body = note::with_title(&template, title);
-            match self.store.create(&dir, &body) {
+        for name in &names {
+            match self.store.create_named(&dir, name, "") {
                 Ok(idx) => {
                     last = Some(self.store.notes[idx].path.clone());
                     ok += 1;
                 }
-                Err(e) => failed.push(format!("{title}: {e}")),
+                Err(e) => failed.push(format!("{name}: {e}")),
             }
         }
         let keep = match &self.filter {
@@ -253,16 +253,12 @@ impl App {
         }
         self.search_active = false;
         self.query = single_line("");
+        self.overlay = Overlay::None;
         self.refresh();
         if let Some(path) = last {
             self.show_note(path, true);
-            let col = self
-                .active_tab()
-                .and_then(|t| t.editor.lines.get(RowIndex::new(0)))
-                .map(|l| l.len())
-                .unwrap_or(0);
             if let Some(t) = self.active_tab_mut() {
-                t.editor.cursor = Index2::new(0, col);
+                t.editor.cursor = Index2::new(0, 0);
                 t.editor.mode = EditorMode::Insert;
             }
             self.focus = Pane::Editor;
@@ -273,6 +269,171 @@ impl App {
             n => format!("created {n} notes"),
         };
         self.batch_status(summary, ok, &failed, false);
+    }
+
+    pub(super) fn new_notes_key(&mut self, k: KeyEvent, mut batch: NotesBatch) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        match k.code {
+            KeyCode::Esc => {
+                self.overlay = Overlay::None;
+            }
+            KeyCode::Enter if ctrl => self.submit_new_notes(batch),
+            KeyCode::Char('s' | 'S') if ctrl => self.submit_new_notes(batch),
+            KeyCode::Enter => {
+                let at = batch.row;
+                let empty = batch.rows.get(at).is_some_and(|r| r.trim().is_empty());
+                if empty && batch.rows.len() > 1 && at + 1 < batch.rows.len() {
+                    batch.focus_row(at + 1);
+                    self.overlay = Overlay::NewNotes(batch);
+                    return;
+                }
+                if empty
+                    && at + 1 == batch.rows.len()
+                    && batch.rows.iter().any(|r| !r.trim().is_empty())
+                {
+                    self.submit_new_notes(batch);
+                    return;
+                }
+                batch.rows.insert(at + 1, String::new());
+                batch.focus_row(at + 1);
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Up => {
+                if batch.row > 0 {
+                    batch.focus_row(batch.row - 1);
+                }
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Down => {
+                if batch.row + 1 < batch.rows.len() {
+                    batch.focus_row(batch.row + 1);
+                }
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Left => {
+                batch.cursor = batch.cursor.saturating_sub(1);
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Right => {
+                let len = batch
+                    .rows
+                    .get(batch.row)
+                    .map(|r| r.chars().count())
+                    .unwrap_or(0);
+                batch.cursor = (batch.cursor + 1).min(len);
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Home => {
+                batch.cursor = 0;
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::End => {
+                batch.cursor = batch
+                    .rows
+                    .get(batch.row)
+                    .map(|r| r.chars().count())
+                    .unwrap_or(0);
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Backspace => {
+                let row = batch.row;
+                let empty = batch.rows.get(row).is_some_and(|r| r.is_empty());
+                if empty && batch.rows.len() > 1 {
+                    batch.rows.remove(row);
+                    batch.focus_row(row.saturating_sub(1));
+                } else if batch.cursor > 0 {
+                    let i = batch.cursor - 1;
+                    let text = batch.current_mut();
+                    let mut chars: Vec<char> = text.chars().collect();
+                    chars.remove(i);
+                    *text = chars.into_iter().collect();
+                    batch.cursor = i;
+                    batch.error = None;
+                }
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Delete => {
+                let cursor = batch.cursor;
+                let text = batch.current_mut();
+                let mut chars: Vec<char> = text.chars().collect();
+                if cursor < chars.len() {
+                    chars.remove(cursor);
+                    *text = chars.into_iter().collect();
+                    batch.error = None;
+                }
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            KeyCode::Char(c)
+                if !k.modifiers.contains(KeyModifiers::CONTROL)
+                    && !k.modifiers.contains(KeyModifiers::ALT)
+                    && !c.is_control() =>
+            {
+                let cursor = batch.cursor;
+                let text = batch.current_mut();
+                let mut chars: Vec<char> = text.chars().collect();
+                chars.insert(cursor, c);
+                *text = chars.into_iter().collect();
+                batch.cursor = cursor + 1;
+                batch.error = None;
+                self.overlay = Overlay::NewNotes(batch);
+            }
+            _ => {
+                self.overlay = Overlay::NewNotes(batch);
+            }
+        }
+    }
+
+    pub(super) fn new_notes_paste(&mut self, text: String) {
+        let Overlay::NewNotes(mut batch) = std::mem::replace(&mut self.overlay, Overlay::None)
+        else {
+            return;
+        };
+        let names: Vec<String> = text
+            .lines()
+            .map(|l| l.trim().trim_start_matches(['-', '*', '+']).trim())
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
+        if names.is_empty() {
+            self.overlay = Overlay::NewNotes(batch);
+            return;
+        }
+        if names.len() == 1 {
+            let name = &names[0];
+            let cursor = batch.cursor;
+            let text = batch.current_mut();
+            let mut chars: Vec<char> = text.chars().collect();
+            for (i, ch) in name.chars().enumerate() {
+                chars.insert(cursor + i, ch);
+            }
+            *text = chars.into_iter().collect();
+            batch.cursor = cursor + name.chars().count();
+            batch.error = None;
+            self.overlay = Overlay::NewNotes(batch);
+            return;
+        }
+        let at = batch.row;
+        let replace_empty = batch.rows.get(at).is_some_and(|r| r.trim().is_empty());
+        if replace_empty {
+            batch.rows.remove(at);
+            for (i, name) in names.into_iter().enumerate() {
+                batch.rows.insert(at + i, name);
+            }
+            batch.focus_row(at);
+        } else {
+            for (i, name) in names.into_iter().enumerate() {
+                batch.rows.insert(at + 1 + i, name);
+            }
+            batch.focus_row(at + 1);
+        }
+        self.overlay = Overlay::NewNotes(batch);
+    }
+
+    pub(super) fn new_notes_add_row(&mut self, mut batch: NotesBatch) {
+        let at = batch.rows.len();
+        batch.rows.push(String::new());
+        batch.focus_row(at);
+        self.overlay = Overlay::NewNotes(batch);
     }
 
     pub(super) fn duplicate_paths(&mut self, paths: Vec<PathBuf>) {
