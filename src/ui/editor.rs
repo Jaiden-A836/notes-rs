@@ -51,25 +51,11 @@ pub(super) fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, hits: &mut H
     let tab = app.active_tab_mut().expect("checked above");
     // Park the gutter in the left inset so numbers sit left of the prose column
     // instead of stealing width from it (matches edtui: digits + one gap cell).
-    let gutter = if show_numbers {
-        (tab.editor.lines.len().max(1).to_string().len() + 1) as u16
-    } else {
-        0
-    };
-    let start_x = inner.x.saturating_sub(gutter).max(area.x);
-    let editor_area = Rect::new(
-        start_x,
-        inner.y,
-        (inner.x + inner.width).saturating_sub(start_x),
-        inner.height,
-    );
+    let parked =
+        forge_ui::editor::park_gutter(inner, area, tab.editor.lines.len(), show_numbers);
+    let editor_area = parked.render;
     // Hit-testing matches edtui's text column (after the gutter).
-    hits.editor = Rect::new(
-        start_x + gutter,
-        editor_area.y,
-        editor_area.width.saturating_sub(gutter),
-        editor_area.height,
-    );
+    hits.editor = parked.text_hit;
     let cursor = if focused && !native {
         emphasis_style()
     } else {

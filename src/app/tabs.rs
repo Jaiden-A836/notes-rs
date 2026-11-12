@@ -98,16 +98,14 @@ impl App {
 
     /// Horizontal scroll over the tab strip: overflow jump when clipped, else prev/next.
     pub(super) fn scroll_tabs(&mut self, dir: isize) {
-        if dir > 0 {
-            if let Some((i, _)) = self.hits.tab_overflow_right {
-                self.activate_tab(i);
-            } else {
-                self.next_tab();
-            }
-        } else if let Some((i, _)) = self.hits.tab_overflow_left {
+        if let Some(i) = forge_ui::scroll::tab_strip_navigate(
+            dir,
+            self.hits.tab_overflow_left.map(|(i, _)| i),
+            self.hits.tab_overflow_right.map(|(i, _)| i),
+            self.tabs.len(),
+            self.active,
+        ) {
             self.activate_tab(i);
-        } else {
-            self.prev_tab();
         }
     }
 
