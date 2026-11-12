@@ -19,7 +19,7 @@ pub enum DirRow {
     Dir(PathBuf),
     /// Create a subfolder here and add it.
     NewFolder,
-    /// First run only: create the default folder (`~/Documents/notes`).
+    /// First run only: create the default folder (`~/notes`).
     CreateDefault,
 }
 

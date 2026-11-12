@@ -269,8 +269,7 @@ pub fn contract_tilde(p: &Path) -> String {
 }
 
 pub fn default_notes_dir() -> PathBuf {
-    dirs::document_dir()
-        .or_else(dirs::home_dir)
+    dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("notes")
 }
