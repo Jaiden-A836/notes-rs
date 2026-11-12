@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "text-editors"]
 rust-version = "1.98"
 
 [dependencies]
-forge-ui = { git = "https://github.com/Jaiden-A836/forge-ui", rev = "e0170439ea095b980a7217e2b79cf195656fe4ba" }
+forge-ui = { git = "https://github.com/Jaiden-A836/forge-ui", rev = "ad00a3474bbf92814543e89debf27dc5a34dadd0" }
 anyhow = "1"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -33,3 +33,4 @@ tui-markdown = { version = "0.3", default-features = false }
 lto = true
 codegen-units = 1
 strip = true
+

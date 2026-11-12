@@ -91,38 +91,18 @@ impl App {
             return;
         }
         match m.kind {
-            // Horizontal scroll (trackpad / tilt wheel) over the tab strip.
-            MouseEventKind::ScrollRight if self.hits.tabs_bar.contains(pos) => {
-                self.scroll_tabs(1);
-            }
-            MouseEventKind::ScrollLeft if self.hits.tabs_bar.contains(pos) => {
-                self.scroll_tabs(-1);
-            }
-            // Shift+vertical wheel is the usual mouse stand-in for horizontal scroll.
-            MouseEventKind::ScrollDown
-                if self.hits.tabs_bar.contains(pos)
-                    && m.modifiers.contains(KeyModifiers::SHIFT) =>
+            kind if self.hits.tabs_bar.contains(pos)
+                && let Some(dir) = forge_ui::scroll::tab_strip_delta(kind, m.modifiers) =>
             {
-                self.scroll_tabs(1);
+                self.scroll_tabs(dir);
             }
-            MouseEventKind::ScrollUp
-                if self.hits.tabs_bar.contains(pos)
-                    && m.modifiers.contains(KeyModifiers::SHIFT) =>
-            {
-                self.scroll_tabs(-1);
-            }
-            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                let dir: isize = if m.kind == MouseEventKind::ScrollDown {
-                    1
-                } else {
-                    -1
-                };
+            kind if let Some(dir) = forge_ui::scroll::vertical_wheel_delta(kind) => {
                 if self.hits.list.contains(pos) {
-                    self.scroll_list(dir * WHEEL_STEP as isize);
+                    self.scroll_list(dir * forge_ui::scroll::WHEEL_STEP as isize);
                 } else if self.hits.tree.contains(pos) {
-                    self.scroll_tree(dir * WHEEL_STEP as isize);
+                    self.scroll_tree(dir * forge_ui::scroll::WHEEL_STEP as isize);
                 } else if in_preview || (reading_only && in_editor) {
-                    self.scroll_preview(dir as i32 * WHEEL_STEP as i32);
+                    self.scroll_preview(dir as i32 * forge_ui::scroll::WHEEL_STEP as i32);
                 } else if in_editor && let Some(t) = self.tabs.get_mut(self.active) {
                     self.editor_handler.on_event(Event::Mouse(m), &mut t.editor);
                 }

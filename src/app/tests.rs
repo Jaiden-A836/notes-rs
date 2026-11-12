@@ -987,7 +987,7 @@ fn wheel_scrolls_the_list_without_opening_notes() {
     });
     assert_eq!(app.list_sel, sel);
     assert_eq!(app.tabs.len(), tabs);
-    assert_eq!(app.list_offset, WHEEL_STEP);
+    assert_eq!(app.list_offset, forge_ui::scroll::WHEEL_STEP);
     assert!(!app.list_pinned);
     app.move_list(1);
     assert!(app.list_pinned);

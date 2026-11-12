@@ -65,7 +65,6 @@ mod tests;
 
 const STATUS_TTL: Duration = Duration::from_secs(3);
 const UNDO_TRASH_WINDOW: Duration = Duration::from_secs(5);
-const WHEEL_STEP: usize = 3;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const TAG_POPUP_MAX: usize = 8;
 
