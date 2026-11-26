@@ -1150,3 +1150,51 @@ fn dropping_a_note_on_a_folder_moves_it() {
     assert!(dest.join("a.md").exists());
     assert!(!src.exists());
 }
+
+fn selected_text(app: &App) -> Option<String> {
+    let editor = &app.tabs[app.active].editor;
+    let sel = editor.selection.as_ref()?;
+    Some(sel.copy_from(&editor.lines).to_string())
+}
+
+#[test]
+fn shift_arrows_grow_and_shrink_the_editor_selection() {
+    let mut f = fixture(&[("grow.md", "hello\nworld\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "grow.md");
+    app.tabs[0].editor.cursor = Index2::new(0, 1);
+    app.on_key(shift(KeyCode::Right));
+    app.on_key(shift(KeyCode::Right));
+    assert_eq!(selected_text(app).as_deref(), Some("el"));
+    app.on_key(shift(KeyCode::Left));
+    assert_eq!(selected_text(app).as_deref(), Some("e"));
+    app.on_key(shift(KeyCode::Left));
+    assert_eq!(selected_text(app), None);
+    app.on_key(shift(KeyCode::Left));
+    assert_eq!(selected_text(app).as_deref(), Some("h"));
+}
+
+#[test]
+fn shift_down_selects_across_lines_and_typing_replaces_it() {
+    let mut f = fixture(&[("lines.md", "hello\nworld\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "lines.md");
+    app.tabs[0].editor.cursor = Index2::new(0, 2);
+    app.on_key(shift(KeyCode::Down));
+    assert_eq!(selected_text(app).as_deref(), Some("llo\nwo"));
+    type_str(app, "X");
+    assert_eq!(line(app, 0), "heXrld");
+    assert!(app.tabs[0].editor.selection.is_none());
+}
+
+#[test]
+fn shift_right_at_line_end_selects_the_line_break() {
+    let mut f = fixture(&[("linebreak.md", "ab\ncd\n")]);
+    let app = &mut f.app;
+    open_pinned(app, "linebreak.md");
+    app.tabs[0].editor.cursor = Index2::new(0, 1);
+    app.on_key(shift(KeyCode::Right));
+    app.on_key(shift(KeyCode::Right));
+    assert_eq!(selected_text(app).as_deref(), Some("b\n"));
+    assert_eq!(app.tabs[0].editor.cursor, Index2::new(1, 0));
+}

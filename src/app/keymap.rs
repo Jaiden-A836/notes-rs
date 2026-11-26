@@ -197,6 +197,7 @@ pub const BINDINGS: &[Binding] = &[
     doc(Tree, "h / l", "list ← · filter → list"),
     doc(Editor, "ctrl+c", "copy the whole note, or the selection"),
     doc(Editor, "ctrl+a", "select all note text"),
+    doc(Editor, "shift+←/→/↑/↓", "select text"),
     doc(
         Editor,
         "ctrl+alt+r · F4",

@@ -253,6 +253,10 @@ impl App {
             self.toggle_checkbox();
             return;
         }
+        if self.shift_select(k) {
+            return;
+        }
+        let keys = self.keys;
         let tab = &mut self.tabs[self.active];
         // Full-document selection: require an explicit confirm before wiping the note.
         let shift_only = k.modifiers.is_empty() || k.modifiers == KeyModifiers::SHIFT;
@@ -262,9 +266,11 @@ impl App {
             self.overlay = Overlay::Confirm(ConfirmAction::ClearNoteBody);
             return;
         }
-        // Emacs keys have no selection mode: a mouse selection is deleted by Backspace/Delete
-        // or replaced by typed text, and dropped by anything else.
-        if self.keys == EditorKeys::Emacs && tab.editor.selection.is_some() {
+        // Emacs keys and Vim insert mode have no selection mode: a mouse or Shift+arrow
+        // selection is deleted by Backspace/Delete or replaced by typed text, and dropped by
+        // anything else.
+        let plain_editing = keys == EditorKeys::Emacs || insert;
+        if plain_editing && tab.editor.selection.is_some() {
             if typing || matches!(k.code, KeyCode::Backspace | KeyCode::Delete) {
                 tab.editor.execute(DeleteSelection);
                 if !typing {
@@ -552,6 +558,43 @@ impl App {
         );
     }
 
+    /// `Shift+←/→/↑/↓`: move the cursor and grow or shrink the selection from a fixed anchor,
+    /// the way a standard text field does. Under Vim keys a selection made from normal mode
+    /// enters visual mode so `y`/`d`/`Esc` act on it. Search mode keeps its own keys.
+    /// Returns `false` when the key is not a Shift+arrow so it is forwarded as usual.
+    fn shift_select(&mut self, k: KeyEvent) -> bool {
+        let arrow = matches!(
+            k.code,
+            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+        );
+        if !arrow || k.modifiers != KeyModifiers::SHIFT {
+            return false;
+        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let editor = &mut tab.editor;
+        if editor.mode == EditorMode::Search {
+            return false;
+        }
+        let anchor = match &editor.selection {
+            Some(sel) => sel.anchor.unwrap_or(sel.start),
+            None => editor.cursor,
+        };
+        let cursor = step_cursor(&editor.lines, editor.cursor, k.code);
+        editor.cursor = cursor;
+        editor.selection = span_selection(&editor.lines, anchor, cursor);
+        if self.keys == EditorKeys::Vim {
+            editor.mode = match (editor.mode, editor.selection.is_some()) {
+                (EditorMode::Normal, true) => EditorMode::Visual,
+                (EditorMode::Visual, false) => EditorMode::Normal,
+                (mode, _) => mode,
+            };
+        }
+        self.editor_text_drag = false;
+        true
+    }
+
     /// True when the editor selection spans the whole buffer.
     pub(super) fn selection_covers_note(editor: &EditorState) -> bool {
         let Some(sel) = editor.selection.as_ref() else {
@@ -660,4 +703,46 @@ fn list_step(k: &KeyEvent) -> Option<(isize, bool)> {
         KeyCode::PageUp => Some((-10, shift)),
         _ => None,
     }
+}
+
+/// Cursor after one Shift+arrow step. The cursor sits between characters, so it may rest at
+/// a line's end; Left/Right wrap across line breaks and Up/Down past the edge go to the
+/// start or end of the note.
+fn step_cursor(lines: &Lines, at: Index2, code: KeyCode) -> Index2 {
+    let last_row = lines.len().saturating_sub(1);
+    let row_len = |row: usize| lines.len_col(row).unwrap_or(0);
+    let row = at.row.min(last_row);
+    let col = at.col.min(row_len(row));
+    match code {
+        KeyCode::Left if col > 0 => Index2::new(row, col - 1),
+        KeyCode::Left if row > 0 => Index2::new(row - 1, row_len(row - 1)),
+        KeyCode::Right if col < row_len(row) => Index2::new(row, col + 1),
+        KeyCode::Right if row < last_row => Index2::new(row + 1, 0),
+        KeyCode::Up if row > 0 => Index2::new(row - 1, col.min(row_len(row - 1))),
+        KeyCode::Up => Index2::new(0, 0),
+        KeyCode::Down if row < last_row => Index2::new(row + 1, col.min(row_len(row + 1))),
+        KeyCode::Down => Index2::new(last_row, row_len(last_row)),
+        _ => Index2::new(row, col),
+    }
+}
+
+/// Selection covering the characters between `anchor` and `cursor`, or `None` when they
+/// meet. edtui ranges include their end, so the end is pulled back one character; a column
+/// equal to the line length stands for that line's break. The anchor is kept so later steps
+/// grow or shrink from the same place.
+fn span_selection(lines: &Lines, anchor: Index2, cursor: Index2) -> Option<edtui::Selection> {
+    let (lo, hi) = match anchor.partial_cmp(&cursor)? {
+        std::cmp::Ordering::Equal => return None,
+        std::cmp::Ordering::Less => (anchor, cursor),
+        std::cmp::Ordering::Greater => (cursor, anchor),
+    };
+    let end = if hi.col > 0 {
+        Index2::new(hi.row, hi.col - 1)
+    } else {
+        let row = hi.row - 1;
+        Index2::new(row, lines.len_col(row).unwrap_or(0))
+    };
+    let mut sel = edtui::Selection::new(lo, end);
+    sel.anchor = Some(anchor);
+    Some(sel)
 }
